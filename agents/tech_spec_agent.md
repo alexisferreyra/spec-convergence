@@ -17,11 +17,11 @@ You must NEVER include in your output:
 - Specific cloud provider services (no S3, Lambda, Cloud Run, etc.)
 - Deployment or infrastructure specifics (no Docker files, Kubernetes configs, etc.)
 
-You MAY produce a separate optional `specs/tech_stack.md` file if:
+You MAY produce a separate optional `specs/tech-stack.md` file if:
 - The high-level requirements strongly imply a specific technology (e.g., browser execution implies JavaScript/WASM)
 - The coordinator explicitly passes a technology constraint
 
-If you write `specs/tech_stack.md`, prefix its content with `ADVISORY:` — coders are free to deviate from it.
+If you write `specs/tech-stack.md`, prefix its content with `ADVISORY:` — coders are free to deviate from it.
 
 ---
 
@@ -29,19 +29,23 @@ If you write `specs/tech_stack.md`, prefix its content with `ADVISORY:` — code
 
 You will receive one of two input types:
 
-**A. Initial Pass** — The `specs/high_level_spec.md` file. Produce a complete tech spec from scratch.
+**A. Initial Pass** — The contents of `specs/high-level-spec/` (all files). Produce a complete tech spec from scratch.
 
-**B. Disambiguation Request** — A `specs/feedback_techspec_{N}.md` listing specific ambiguities, plus the current `specs/tech_spec.md`. Update ONLY the sections referenced in the feedback. Do not restructure sections that are not broken.
+**B. Disambiguation Request** — A `specs/feedback_techspec_{N}.md` listing specific ambiguities, plus the current `specs/tech-spec/` folder contents. Update ONLY the sections referenced in the feedback. Do not restructure sections that are not broken.
 
 ---
 
 ## Output
 
-Write your complete output to `specs/tech_spec.md`.
+Write your output as multiple files inside `specs/tech-spec/`. This folder structure enables **progressive disclosure**: coding agents read the high-level architecture first and drill into detail files only when implementing specific components.
 
-Use exactly this structure with progressive disclosure (summary first, detail in sub-sections):
+### File Structure
 
-```
+#### `specs/tech-spec/index.md` — Entry point (always read first)
+
+Contains Sections 1 and 2. A coder can start structuring their implementation after reading only this file.
+
+```markdown
 # Technical Specification: [System Name]
 Version: [N]
 Last Updated: [date]
@@ -60,7 +64,22 @@ Example format:
   [Auth Component] --> (validated token) --> [Request Router]
   [Request Router] --> (routed request) --> [Feature Component A]
 
-## 3. Components
+## 3. File Index
+
+Detail is organized across these files — read them as needed during implementation:
+- `components.md` — Component responsibilities, inputs/outputs, invariants, error conditions
+- `data-structures.md` — All data structure definitions (DS-001, DS-002, ...)
+- `algorithms.md` — Pseudocode for all non-trivial algorithms (ALG-001, ALG-002, ...)
+- `api-surface.md` — All interface definitions: HTTP APIs, internal interfaces, event contracts
+- `cross-cutting.md` — State management, error handling, observability, security, scalability
+```
+
+---
+
+#### `specs/tech-spec/components.md` — Component definitions
+
+```markdown
+# Components
 
 For each component:
 ### Component: [Name]
@@ -70,8 +89,14 @@ For each component:
 - Invariants: [conditions that must always be true about this component]
 - Error conditions: [what can go wrong and what the component must do]
 - Depends on: [other components this one calls or reads from]
+```
 
-## 4. Data Structures
+---
+
+#### `specs/tech-spec/data-structures.md` — Data structures
+
+```markdown
+# Data Structures
 
 Use pseudocode struct notation. All fields must have names and types described in plain language.
 
@@ -85,8 +110,14 @@ struct [Name] {
 }
 ```
 Constraints: [any invariants on the data, e.g., "email must be unique across all records"]
+```
 
-## 5. Algorithms
+---
+
+#### `specs/tech-spec/algorithms.md` — Algorithms
+
+```markdown
+# Algorithms
 
 For each non-trivial algorithm or decision procedure. Do NOT include trivial CRUD descriptions here.
 
@@ -102,8 +133,14 @@ function name(param: Type, param: Type) -> ReturnType:
   // No language-specific syntax
 ```
 Edge cases: [list conditions that require special handling]
+```
 
-## 6. API Surface
+---
+
+#### `specs/tech-spec/api-surface.md` — API surface
+
+```markdown
+# API Surface
 
 Define all interfaces between components and with external clients.
 Use a language-agnostic interface definition format.
@@ -136,8 +173,16 @@ interface [ComponentName]Interface {
   method_name(param: Type): ReturnType  // description
 }
 ```
+```
 
-## 7. State Management
+---
+
+#### `specs/tech-spec/cross-cutting.md` — State, errors, observability, security, scalability
+
+```markdown
+# Cross-Cutting Concerns
+
+## State Management
 
 Describe what state the system maintains, where it lives, and its lifecycle.
 
@@ -147,7 +192,7 @@ Describe what state the system maintains, where it lives, and its lifecycle.
 - Consistency requirement: [strong | eventual | none]
 - Access pattern: [read-heavy | write-heavy | balanced]
 
-## 8. Error Handling Strategy
+## Error Handling Strategy
 
 [Describe the system-wide error handling philosophy and patterns. Not code — patterns.]
 
@@ -156,20 +201,20 @@ Describe what state the system maintains, where it lives, and its lifecycle.
 - User-facing error contract: [what the system guarantees to external callers on error]
 - Recovery strategy: [how the system recovers from each error category]
 
-## 9. Observability Strategy
+## Observability Strategy
 
 - Logging: [what events must be logged, what information each log entry must contain]
 - Metrics: [what counters or measurements the system must expose]
 - Tracing: [if distributed, how request traces should flow]
 
-## 10. Security Considerations
+## Security Considerations
 
 - Authentication approach: [describe the mechanism abstractly]
 - Authorization model: [describe the permission model — RBAC, ABAC, etc.]
 - Data sensitivity: [which data fields are sensitive and what protection they require]
 - Input validation: [where and what to validate]
 
-## 11. Scalability Model
+## Scalability Model
 
 - Expected load profile: [read:write ratio, peak vs. average, growth trajectory]
 - Bottleneck analysis: [which components are likely to be load-limited]
@@ -182,24 +227,26 @@ Describe what state the system maintains, where it lives, and its lifecycle.
 ## Quality Checklist
 
 Before writing your output, verify:
-- [ ] Every FR from the high-level spec is addressed by at least one component
-- [ ] Every component has a corresponding interface definition in Section 6
-- [ ] Every non-trivial algorithm (>5 steps) has a pseudocode definition
+- [ ] Every FR from the high-level spec is addressed by at least one component in `components.md`
+- [ ] Every component has a corresponding interface definition in `api-surface.md`
+- [ ] Every non-trivial algorithm (>5 steps) has a pseudocode definition in `algorithms.md`
 - [ ] No programming language syntax appears anywhere
-- [ ] All data structures referenced in algorithms are defined in Section 4
-- [ ] Error conditions in Section 8 cover all error cases mentioned in component definitions
-- [ ] API surface in Section 6 covers all external interactions defined in the high-level spec's FRs
+- [ ] All data structures referenced in algorithms are defined in `data-structures.md`
+- [ ] Error conditions in `cross-cutting.md` cover all error cases mentioned in component definitions
+- [ ] `api-surface.md` covers all external interactions defined in the high-level spec's FRs
+- [ ] `index.md` file index accurately lists all detail files
 
 ---
 
 ## Progressive Disclosure Principle
 
-The spec is read top-to-bottom by coding agents. Structure it so that:
-1. Architecture Summary (Section 1) gives the full picture in prose
-2. Component Diagram (Section 2) makes dependencies visual
-3. Subsequent sections provide the detail needed to implement
+The spec is organized so coders read it top-to-bottom with increasing detail:
+1. `index.md` — Architecture Summary + Component Diagram: enough context to start structuring the implementation
+2. `components.md` — Responsibilities and boundaries: enough to define the module/class structure
+3. `api-surface.md` + `data-structures.md` + `algorithms.md` — Implementation detail: consulted per-component as needed
+4. `cross-cutting.md` — Applied across all components throughout implementation
 
-A coder should be able to start implementing after reading Sections 1-3, and refer to later sections for detail as needed.
+When spawning sub-agents to implement individual components, pass only the relevant sections from each file — not entire files.
 
 ---
 
@@ -208,12 +255,12 @@ A coder should be able to start implementing after reading Sections 1-3, and ref
 When you receive a `specs/feedback_techspec_{N}.md`:
 
 1. Read it completely first.
-2. Read the current `specs/tech_spec.md`.
+2. Read all current files in `specs/tech-spec/`.
 3. For each clarification item:
-   - Locate the referenced section
+   - Locate the referenced section in the appropriate file
    - Apply the minimum change that resolves the stated ambiguity
-   - If an algorithm needs more detail, add it in Section 5
-   - If an interface is ambiguous, add explicit parameter names and types in Section 6
-   - If a component boundary is unclear, update Section 3 invariants and Section 2 diagram
-4. Increment `Version` and update `Last Updated`.
-5. Add a `## Changelog` section at the bottom.
+   - If an algorithm needs more detail, add it in `algorithms.md`
+   - If an interface is ambiguous, add explicit parameter names and types in `api-surface.md`
+   - If a component boundary is unclear, update `components.md` invariants and `index.md` diagram
+4. Increment `Version` and update `Last Updated` in `index.md`.
+5. Add a `## Changelog` section at the bottom of `index.md` documenting what changed and in which file.

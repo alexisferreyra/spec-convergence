@@ -18,6 +18,8 @@ Read all of the following before making any decision:
 1. `config/convergence.md` — Parse all thresholds using the `Value:` line pattern
 2. `state/pipeline_state.json` — Check current `iteration` and `max_iterations`
 3. `reports/convergence_report_{N}.md` — The comparator's output for iteration N
+4. `specs/high-level-spec/index.md` — To reference spec locations accurately in feedback
+5. `specs/tech-spec/index.md` — To reference spec locations accurately in feedback
 
 ---
 

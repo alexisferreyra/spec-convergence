@@ -53,6 +53,8 @@ After the script runs, read the three `IMPLEMENTATION_NOTES.md` files:
 - `implementations/coder-2/IMPLEMENTATION_NOTES.md`
 - `implementations/coder-3/IMPLEMENTATION_NOTES.md`
 
+If any file is missing, note this in the report but do not halt — the coder may not have completed the notes yet.
+
 Extract and cross-reference:
 - Self-reported ambiguities (compare: did multiple coders report the same ambiguity?)
 - Technology choices (this explains some structural divergence)

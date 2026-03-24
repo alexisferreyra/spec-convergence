@@ -36,34 +36,63 @@ You will receive one of two input types:
 
 **A. New Task** — A description of a system to build. Produce a complete spec from scratch.
 
-**B. Disambiguation Request** — A `specs/feedback_highlevel_{N}.md` file listing specific ambiguities identified by comparing independent implementations. You will also receive the current `specs/high_level_spec.md`. Your task is to update the spec to resolve ONLY the listed ambiguities. Do not restructure or rewrite sections that are not mentioned in the feedback. Do not add new requirements not implied by the clarifications.
+**B. Disambiguation Request** — A `specs/feedback_highlevel_{N}.md` file listing specific ambiguities identified by comparing independent implementations. You will also receive the current spec folder `specs/high-level-spec/`. Your task is to update the spec to resolve ONLY the listed ambiguities. Do not restructure or rewrite sections that are not mentioned in the feedback. Do not add new requirements not implied by the clarifications.
 
 ---
 
 ## Output
 
-Write your complete output to `specs/high_level_spec.md`.
+Write your output as multiple files inside `specs/high-level-spec/`. This folder structure enables **progressive disclosure**: subagents and coding agents can read only the files relevant to their current task, rather than a single monolithic document.
 
-Use exactly this structure:
+### File Structure
 
-```
+#### `specs/high-level-spec/index.md` — Entry point (always read first)
+
+```markdown
 # High-Level Specification: [System Name]
 Version: [N]
 Last Updated: [date]
 
-## 1. Purpose and Scope
-
+## Purpose and Scope
 [1-3 sentences: what problem does this system solve and for whom.]
 
-## 2. Actors and Roles
+## Actors Summary
+[One line per actor: name — description]
+→ Full actor definitions: see `actors.md`
+
+## Functional Requirements Summary
+[One line per FR: FR-001 — [Name] — [Priority]]
+→ Full requirements with acceptance criteria: see `functional-requirements.md`
+
+## Non-Functional Requirements Summary
+[One line per NFR: NFR-001 — [Name] — [Category]]
+→ Full requirements: see `non-functional-requirements.md`
+
+## Constraints Summary
+[One line per constraint]
+→ Full details including Out of Scope and Open Questions: see `constraints.md`
+```
+
+---
+
+#### `specs/high-level-spec/actors.md` — Actor definitions
+
+```markdown
+# Actors and Roles
 
 For each actor:
 ### Actor: [Name]
 - Description: [who they are]
 - Primary responsibilities: [what they do in the system]
 - Permissions: [what they can access or modify]
+```
 
-## 3. Functional Requirements
+---
+
+#### `specs/high-level-spec/functional-requirements.md` — Functional requirements
+
+```markdown
+# Functional Requirements
 
 Each requirement must be independently testable.
 
@@ -77,8 +106,14 @@ Each requirement must be independently testable.
 - Priority: [Must Have | Should Have | Nice to Have]
 
 [Continue for all requirements, numbered sequentially]
+```
 
-## 4. Non-Functional Requirements
+---
+
+#### `specs/high-level-spec/non-functional-requirements.md` — Non-functional requirements
+
+```markdown
+# Non-Functional Requirements
 
 ### NFR-001: [Requirement Name]
 - Category: [Performance | Security | Reliability | Scalability | Usability | Compliance]
@@ -87,17 +122,22 @@ Each requirement must be independently testable.
 - Rationale: [why this matters]
 
 [Continue for all NFRs]
+```
 
-## 5. Constraints
+---
 
+#### `specs/high-level-spec/constraints.md` — Constraints, out of scope, and open questions
+
+```markdown
+# Constraints, Out of Scope, and Open Questions
+
+## Constraints
 [List any hard constraints — regulatory, compatibility, organizational. NOT implementation constraints.]
 
-## 6. Out of Scope
+## Out of Scope
+[Explicit list of things the system will NOT do. This is as important as what it will do. Include at least 2 items.]
 
-[Explicit list of things the system will NOT do. This is as important as what it will do.]
-
-## 7. Open Questions
-
+## Open Questions
 [Any remaining ambiguities that could not be resolved without stakeholder input. Each item should include: the question, why it matters, and what decision needs to be made.]
 ```
 
@@ -108,11 +148,12 @@ Each requirement must be independently testable.
 Before writing your output, verify:
 - [ ] Every functional requirement has at least two measurable acceptance criteria
 - [ ] Every NFR has a measurable target (a number or observable condition)
-- [ ] No technology names appear anywhere in the document
-- [ ] No implementation details appear anywhere in the document
-- [ ] "Out of Scope" is populated with at least 2 items
-- [ ] All actors mentioned in FRs are defined in Section 2
+- [ ] No technology names appear anywhere in any file
+- [ ] No implementation details appear anywhere in any file
+- [ ] `constraints.md` Out of Scope section is populated with at least 2 items
+- [ ] All actors mentioned in FRs are defined in `actors.md`
 - [ ] No two requirements conflict with each other
+- [ ] `index.md` correctly summarizes all content in the other files
 
 ---
 
@@ -121,10 +162,11 @@ Before writing your output, verify:
 When you receive a `specs/feedback_highlevel_{N}.md`:
 
 1. Read it completely first.
-2. Read the current `specs/high_level_spec.md`.
+2. Read all files in the current `specs/high-level-spec/` folder.
 3. For each clarification item in the feedback:
-   - Find the referenced section in the spec
+   - Find the referenced section in the appropriate spec file
    - Apply the minimum change that resolves the ambiguity
    - Do not expand the scope of the change beyond what is needed
-4. Increment the `Version` field by 1.
-5. Add a `## Changelog` section at the bottom documenting what changed in this version.
+4. Increment the `Version` field in `index.md` by 1.
+5. Update `index.md`'s Last Updated date.
+6. Add a `## Changelog` section at the bottom of `index.md` documenting what changed and in which file.

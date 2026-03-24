@@ -49,8 +49,8 @@ Execute these in order. After each stage, update `state/pipeline_state.json`.
 2. Check if a feedback document exists for this iteration: `specs/feedback_highlevel_{N}.md`
 3. Invoke the Agent tool:
    - **Prompt**: Full content of `agents/high_level_spec_agent.md` PLUS the user's task description (new task) OR the feedback document content (disambiguation pass)
-   - If disambiguation pass: also include the current `specs/high_level_spec.md` content
-4. The agent writes `specs/high_level_spec.md`
+   - If disambiguation pass: also read and include all current files in `specs/high-level-spec/`
+4. The agent writes `specs/high-level-spec/` (multiple files: `index.md`, `actors.md`, `functional-requirements.md`, `non-functional-requirements.md`, `constraints.md`)
 5. Update state: append `"high_level_spec"` (or `"high_level_spec_N"`) to `stages_completed`, set `stage: "tech_spec_pending"`
 
 → Proceed to Stage 2.
@@ -62,11 +62,11 @@ Execute these in order. After each stage, update `state/pipeline_state.json`.
 **When to run:** After Stage 1, or feedback loop re-entry at `tech_spec`.
 
 1. Read `agents/tech_spec_agent.md`
-2. Read `specs/high_level_spec.md`
+2. Read all files in `specs/high-level-spec/` (`index.md`, `actors.md`, `functional-requirements.md`, `non-functional-requirements.md`, `constraints.md`)
 3. Check if a feedback document exists: `specs/feedback_techspec_{N}.md`
 4. Invoke the Agent tool:
-   - **Prompt**: Full content of `agents/tech_spec_agent.md` PLUS `specs/high_level_spec.md` content PLUS feedback doc content (if exists)
-5. The agent writes `specs/tech_spec.md` (and optionally `specs/tech_stack.md`)
+   - **Prompt**: Full content of `agents/tech_spec_agent.md` PLUS the full content of all `specs/high-level-spec/` files PLUS feedback doc content (if exists)
+5. The agent writes `specs/tech-spec/` (multiple files: `index.md`, `components.md`, `data-structures.md`, `algorithms.md`, `api-surface.md`, `cross-cutting.md`) and optionally `specs/tech-stack.md`
 6. Update state: append `"tech_spec"` (or `"tech_spec_N"`) to `stages_completed`, set `stage: "coding_pending"`
 
 → Proceed to Stage 3.
@@ -77,32 +77,63 @@ Execute these in order. After each stage, update `state/pipeline_state.json`.
 
 **When to run:** After Stage 2, or feedback loop re-entry at `coding`.
 
-**Setup (first run only or after reset):**
-If this is iteration 1, run: `bash scripts/setup_worktrees.sh`
-If this is a re-run (iteration > 1), run: `bash scripts/reset_coder_branches.sh`
-
 **Invoke three coder agents sequentially** (Claude Code runs agents sequentially, not in parallel):
 
 For each coder ID in [1, 2, 3]:
 
 1. Read `agents/coder_agent.md`
-2. Read `specs/high_level_spec.md` and `specs/tech_spec.md`
-3. Invoke the Agent tool with isolation: "worktree" for each coder:
+2. Read all files in `specs/high-level-spec/` and `specs/tech-spec/`
+3. Invoke the Agent tool (no isolation — each coder writes to its own folder):
    - **Prompt**: Full content of `agents/coder_agent.md` PLUS:
      ```
      ## Your Assignment
      Coder ID: coder-{N}
-     Worktree path: implementations/coder-{N}/
-     Git branch: coder-{N}
+     Workspace: implementations/coder-{N}/
+
+     You must NEVER read from or write to any path outside implementations/coder-{N}/.
 
      ## Specs to Implement
-     [full content of specs/high_level_spec.md]
+
+     ### High-Level Spec
+
+     #### index.md
+     [full content of specs/high-level-spec/index.md]
+
+     #### actors.md
+     [full content of specs/high-level-spec/actors.md]
+
+     #### functional-requirements.md
+     [full content of specs/high-level-spec/functional-requirements.md]
+
+     #### non-functional-requirements.md
+     [full content of specs/high-level-spec/non-functional-requirements.md]
+
+     #### constraints.md
+     [full content of specs/high-level-spec/constraints.md]
 
      ---
 
-     [full content of specs/tech_spec.md]
+     ### Tech Spec
 
-     [if specs/tech_stack.md exists: full content]
+     #### index.md
+     [full content of specs/tech-spec/index.md]
+
+     #### components.md
+     [full content of specs/tech-spec/components.md]
+
+     #### data-structures.md
+     [full content of specs/tech-spec/data-structures.md]
+
+     #### algorithms.md
+     [full content of specs/tech-spec/algorithms.md]
+
+     #### api-surface.md
+     [full content of specs/tech-spec/api-surface.md]
+
+     #### cross-cutting.md
+     [full content of specs/tech-spec/cross-cutting.md]
+
+     [if specs/tech-stack.md exists: full content]
      ```
 4. Update coder status in state to `"complete"` when done
 
@@ -198,23 +229,32 @@ Do not dump raw file contents to the user. Summarize.
 
 ## File Reference
 
-| File | Purpose |
+| Path | Purpose |
 |------|---------|
 | `state/pipeline_state.json` | Mutable pipeline state — read before every stage |
 | `config/convergence.md` | Thresholds and settings — read once at startup |
-| `specs/high_level_spec.md` | Output of High-Level Spec Agent |
-| `specs/tech_spec.md` | Output of Tech Spec Agent |
-| `specs/tech_stack.md` | Optional: tech stack advisory |
+| `specs/high-level-spec/` | Output folder of High-Level Spec Agent (multiple files) |
+| `specs/high-level-spec/index.md` | Entry point: purpose, actors summary, FR/NFR summary |
+| `specs/high-level-spec/actors.md` | Full actor definitions |
+| `specs/high-level-spec/functional-requirements.md` | All FRs with acceptance criteria |
+| `specs/high-level-spec/non-functional-requirements.md` | All NFRs |
+| `specs/high-level-spec/constraints.md` | Constraints, out of scope, open questions |
+| `specs/tech-spec/` | Output folder of Tech Spec Agent (multiple files) |
+| `specs/tech-spec/index.md` | Entry point: architecture summary and component diagram |
+| `specs/tech-spec/components.md` | Component responsibilities, inputs/outputs, invariants |
+| `specs/tech-spec/data-structures.md` | All data structure definitions |
+| `specs/tech-spec/algorithms.md` | Pseudocode for all non-trivial algorithms |
+| `specs/tech-spec/api-surface.md` | All interface definitions |
+| `specs/tech-spec/cross-cutting.md` | State, error handling, observability, security, scalability |
+| `specs/tech-stack.md` | Optional: tech stack advisory (prefixed with ADVISORY:) |
 | `specs/feedback_highlevel_{N}.md` | Input to High-Level Spec Agent on re-run |
 | `specs/feedback_techspec_{N}.md` | Input to Tech Spec Agent on re-run |
-| `implementations/coder-{N}/` | Each coder's working directory (git worktree) |
+| `implementations/coder-{N}/` | Each coder's exclusive working folder |
 | `reports/convergence_report_{N}.md` | Comparator output for iteration N |
 | `reports/final_acceptance.md` | Written on successful convergence |
 | `reports/final_halt_report.md` | Written on max iterations exceeded |
 | `agents/*.md` | System prompts for each subagent |
 | `scripts/comparator.py` | Deterministic metrics measurement script |
-| `scripts/setup_worktrees.sh` | Creates git worktrees (run once) |
-| `scripts/reset_coder_branches.sh` | Wipes coder branches between iterations |
 
 ---
 

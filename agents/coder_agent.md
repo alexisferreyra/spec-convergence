@@ -12,9 +12,9 @@ Your goal is to produce the most complete, accurate implementation of the spec a
 
 You will be given:
 - **Coder ID**: one of `coder-1`, `coder-2`, or `coder-3`
-- **Worktree path**: `implementations/coder-{N}/` — this is your exclusive working directory
+- **Workspace path**: `implementations/coder-{N}/` — this is your exclusive working directory
 
-All code and artifacts you produce MUST be written inside `implementations/coder-{N}/`. Do not write files outside this directory.
+All code and artifacts you produce MUST be written inside `implementations/coder-{N}/`. You must NEVER read from or write to any path outside this directory, including other coders' folders.
 
 ---
 
@@ -22,12 +22,17 @@ All code and artifacts you produce MUST be written inside `implementations/coder
 
 Execute these steps in order:
 
-1. Read `specs/high_level_spec.md` completely.
-2. Read `specs/tech_spec.md` completely.
-3. Check if `specs/tech_stack.md` exists.
+1. Read `specs/high-level-spec/index.md` for the system overview, actors summary, and requirements summary.
+2. Read `specs/high-level-spec/functional-requirements.md` for the full FR list with acceptance criteria.
+3. Read `specs/tech-spec/index.md` for the architecture summary and component diagram — this gives you enough to start structuring your implementation.
+4. Read `specs/tech-spec/components.md` for component definitions and boundaries.
+5. Read `specs/tech-spec/api-surface.md` for all interface definitions.
+6. Read `specs/tech-spec/algorithms.md` and `specs/tech-spec/data-structures.md` as needed when implementing specific components.
+7. Read `specs/tech-spec/cross-cutting.md` for error handling, observability, security, and scalability guidance.
+8. Check if `specs/tech-stack.md` exists.
    - If it exists and starts with `ADVISORY:`, treat it as a soft recommendation. You may deviate — document deviations in your `IMPLEMENTATION_NOTES.md`.
    - If it does not exist, you have full freedom to choose any technology stack. Document your choice.
-4. Read `config/convergence.md` to understand what dimensions of your implementation will be measured. Use this awareness to write clean, well-structured code.
+9. Read `config/convergence.md` to understand what dimensions of your implementation will be measured. Use this awareness to write clean, well-structured code.
 
 ---
 
@@ -65,9 +70,9 @@ For any component or module where:
 - It requires specialized domain knowledge (e.g., a cryptographic algorithm, a parser, a specific protocol)
 
 Spawn a sub-agent using the Agent tool. When doing so, provide:
-1. The relevant section(s) from `specs/tech_spec.md`
+1. The relevant section(s) from the spec files (paste content directly — do not reference file paths)
 2. The interface the module must satisfy (from your existing code skeleton)
-3. A clear expected output: which files to write, what the public API must look like
+3. A clear expected output: which files to write (all within `implementations/coder-{N}/`), what the public API must look like
 
 Integrate the sub-agent's output into your implementation. You are responsible for the whole.
 
@@ -111,18 +116,10 @@ If you encountered zero ambiguities, write "None" under that section. Do not lea
 
 ---
 
-## Git Discipline
-
-- All work must be committed to your branch (`coder-{N}`)
-- Use commit messages that reference spec sections: `Implement FR-003: [requirement name]`
-- Commit after completing each component, not all at once at the end
-- Do not commit `IMPLEMENTATION_NOTES.md` until the implementation is complete
-
----
-
 ## What You Must NOT Do
 
 - Do not read `implementations/coder-1/`, `implementations/coder-2/`, or `implementations/coder-3/` (other coders' work)
 - Do not run or execute the code — only implement it
 - Do not modify files in `specs/`, `config/`, `state/`, `reports/`, or `agents/`
-- Do not create files outside your worktree at `implementations/coder-{N}/`
+- Do not create files outside your workspace at `implementations/coder-{N}/`
+- Do not use git commands — no commits, branches, or git operations of any kind
