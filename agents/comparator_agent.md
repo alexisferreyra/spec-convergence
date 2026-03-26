@@ -46,6 +46,33 @@ Capture the stdout JSON. You will use it to write the qualitative sections of th
 
 ---
 
+## Metrics Measured
+
+The comparator script measures these dimensions:
+
+**Structural (divergence — lower is better):**
+- `loc_divergence_pct` — lines of code (non-blank, non-comment) divergence across coders
+- `class_count_divergence_pct` — class/struct/interface count divergence
+- `method_count_divergence_pct` — function/method count divergence
+
+**Behavioral (similarity — higher is better):**
+- `api_surface_similarity_pct` — public API Jaccard similarity. Extracted deterministically:
+  - **Python**: AST-based, module-level `def`/`class` not starting with `_`, plus non-underscore methods in public classes
+  - **Typed languages** (Go, Rust, Java, C#): visibility keywords (`pub fn`, `public`, exported capitalized names)
+- `cyclomatic_complexity_divergence_pct` — mean cyclomatic complexity divergence (via lizard if available)
+
+**Interface (similarity — higher is better):**
+- `ui_text_similarity_pct` — user-facing CLI string Jaccard similarity. Extracted deterministically:
+  - **Python**: AST-based extraction of string literals matching CLI message patterns (`Error:`, `Usage:`, success messages, empty-state messages)
+  - **Other languages**: regex-based string literal extraction with same filters
+  - Strings are normalized before comparison (lowercase, numbers replaced with `{N}`)
+
+**Removed metrics (no longer tracked):**
+- ~~`file_count_divergence_pct`~~ — removed; LOC captures this information more reliably
+- ~~`folder_depth_divergence_pct`~~ — removed; not a meaningful convergence signal
+
+---
+
 ## Reading Implementation Notes
 
 After the script runs, read the three `IMPLEMENTATION_NOTES.md` files:
@@ -95,7 +122,8 @@ The script will have already written the metrics table — add your analysis bel
 
 ## API Surface Comparison
 
-[Table showing which public functions/methods exist in each implementation]
+[Table showing which public functions/methods/classes exist in each implementation.
+List the extracted names per coder and identify matches vs. differences.]
 
 | Function/Method Name | Coder-1 | Coder-2 | Coder-3 | In Spec? |
 |---------------------|---------|---------|---------|----------|
@@ -103,13 +131,26 @@ The script will have already written the metrics table — add your analysis bel
 
 [Prose: what do the API surface differences tell us about spec interpretation?]
 
+## UI Text Comparison
+
+[Table showing which user-facing message strings exist in each implementation.
+List normalized message strings and identify where coders diverged.]
+
+| Message | Coder-1 | Coder-2 | Coder-3 | Spec-Defined? |
+|---------|---------|---------|---------|---------------|
+| [msg]   | ✓       | ✓       | ✗       | api-surface.md |
+
+[Prose: which error messages, success messages, or usage hints differ across coders?
+Are the differences due to spec ambiguity (spec didn't define the exact wording) or non-compliance
+(spec defined exact wording but coder deviated)?]
+
 ## Self-Reported Ambiguities Cross-Reference
 
 [Table of ambiguities reported in IMPLEMENTATION_NOTES.md]
 
 | Ambiguity | Coder-1 | Coder-2 | Coder-3 | Measured Impact |
 |-----------|---------|---------|---------|-----------------|
-| [title]   | Yes     | Yes     | No      | loc +18%        |
+| [title]   | Yes     | Yes     | No      | ui_text -12%    |
 
 [Prose: which self-reported ambiguities correlate with measured divergence?]
 
@@ -137,7 +178,8 @@ causing coders to implement different caching strategies with different complexi
 
 ## Reporting Standards
 
-- Be specific and cite evidence. "Coder-1 has 3 files, Coder-2 has 7 files, and Coder-3 has 5 files" is better than "file counts differ."
+- Be specific and cite evidence. "Coder-1 has these 5 public functions, Coder-2 has these 7" is better than "API surfaces differ."
+- For UI text divergence, quote the actual message strings that differ — do not summarize vaguely.
 - When divergence is within threshold but close to the limit, note it as "borderline."
-- When divergence is clearly driven by legitimate technology choice differences (e.g., one coder used a language with more verbose class declarations), note this as "technology-driven divergence, not spec-driven."
+- When divergence is clearly driven by legitimate technology choice differences, note this as "technology-driven divergence, not spec-driven."
 - The Recommended Spec Clarifications section is the most critical output. It must be actionable: each item must tell the spec agent exactly what to say or define, not just that something is unclear.

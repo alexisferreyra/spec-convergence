@@ -15,10 +15,14 @@ Output:
 """
 
 import argparse
+import ast
 import json
+import os
 import re
 import statistics
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from datetime import datetime
 
@@ -45,6 +49,54 @@ def parse_config(config_path: str) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# Language detection and invocation
+# ---------------------------------------------------------------------------
+
+def detect_language(coder_dir: Path) -> str:
+    """
+    Detect the primary programming language of a coder's implementation.
+    Checks for entry points and file extensions in priority order.
+    Add new language support here incrementally as needed.
+    """
+    # Python: check for canonical entry point first
+    if (coder_dir / "expense_tracker.py").exists():
+        return "python"
+    py_count = sum(1 for _ in coder_dir.rglob("*.py"))
+    if py_count > 0:
+        return "python"
+    # Go: check for .go files
+    go_count = sum(1 for _ in coder_dir.rglob("*.go"))
+    if go_count > 0:
+        return "go"  # not yet fully supported; sandbox will fall back to static
+    # Rust
+    rs_count = sum(1 for _ in coder_dir.rglob("*.rs"))
+    if rs_count > 0:
+        return "rust"  # not yet fully supported
+    return "unknown"
+
+
+def get_invoke_command(coder_dir: Path, language: str) -> list | None:
+    """
+    Return the subprocess command list to invoke the CLI entry point.
+    Returns None if the language is not yet supported for sandbox execution.
+    Add new language support here incrementally as needed.
+    """
+    if language == "python":
+        entry = coder_dir / "expense_tracker.py"
+        if entry.exists():
+            # Use just the filename — subprocess cwd is set to coder_dir,
+            # so a relative name resolves correctly without path doubling.
+            return [sys.executable, "expense_tracker.py"]
+        # Search for alternative Python entry points
+        for candidate in ["main.py", "app.py", "cli.py"]:
+            if (coder_dir / candidate).exists():
+                return [sys.executable, candidate]
+    # Other languages (go, rust, etc.) not yet supported for sandbox execution.
+    # Add support here when implementations in those languages appear.
+    return None
+
+
+# ---------------------------------------------------------------------------
 # File collection
 # ---------------------------------------------------------------------------
 
@@ -58,13 +110,41 @@ BINARY_EXTENSIONS = {
 
 IGNORED_DIRS = {".git", "__pycache__", "node_modules", ".venv", "venv", ".mypy_cache", ".pytest_cache"}
 
+# Directories that contain test files — excluded from structural/behavioral metrics
+TEST_DIRS = {"tests", "test", "spec", "specs", "__tests__"}
+
+
+def is_test_file(path: Path) -> bool:
+    """
+    Return True if the file is a test file that should be excluded from
+    structural/behavioral metrics (LOC, class count, method count,
+    cyclomatic complexity, API surface, UI text).
+
+    A file is a test file if:
+    - It lives inside a directory named in TEST_DIRS (at any depth), OR
+    - Its filename matches test_*.py, *_test.py, *_spec.py, spec_*.py
+    """
+    parts = path.parts
+    for part in parts[:-1]:  # directory components only
+        if part.lower() in TEST_DIRS:
+            return True
+    name = path.name.lower()
+    if (
+        name.startswith("test_")
+        or name.endswith("_test.py")
+        or name.endswith("_spec.py")
+        or name.startswith("spec_")
+        or name in ("tests.py", "test.py")
+    ):
+        return True
+    return False
+
 
 def collect_source_files(coder_dir: Path) -> list:
     """Return all non-binary, non-hidden source files under coder_dir."""
     files = []
     for path in coder_dir.rglob("*"):
         if path.is_file():
-            # Skip hidden files and files in ignored dirs
             parts = path.parts
             if any(part.startswith(".") or part in IGNORED_DIRS for part in parts):
                 continue
@@ -72,6 +152,11 @@ def collect_source_files(coder_dir: Path) -> list:
                 continue
             files.append(path)
     return files
+
+
+def collect_non_test_files(coder_dir: Path) -> list:
+    """Return source files excluding test files. Used for structural/behavioral metrics."""
+    return [f for f in collect_source_files(coder_dir) if not is_test_file(f)]
 
 
 # ---------------------------------------------------------------------------
@@ -85,7 +170,6 @@ def is_comment_line(line: str, in_block_comment: bool) -> tuple:
     """
     stripped = line.strip()
 
-    # Block comment transitions (C-style)
     if in_block_comment:
         if "*/" in stripped:
             return True, False
@@ -95,7 +179,6 @@ def is_comment_line(line: str, in_block_comment: bool) -> tuple:
             return True, False
         return True, True
 
-    # Single-line comment styles
     comment_prefixes = ("//", "#", "--", ";", "<!--", "%", "'''", '"""')
     if any(stripped.startswith(p) for p in comment_prefixes):
         return True, False
@@ -123,61 +206,55 @@ def measure_loc(files: list) -> int:
 
 
 # ---------------------------------------------------------------------------
-# Folder structure metrics
+# Class count — AST-based for Python, pattern-based fallback for others
 # ---------------------------------------------------------------------------
 
-def measure_folder_metrics(coder_dir: Path, files: list) -> dict:
+def _measure_class_count_python(files: list) -> int:
     """
-    Returns:
-        folder_count: number of unique directories containing source files
-        max_depth: maximum nesting depth relative to coder_dir
-        folder_names: set of directory name strings (not full paths)
+    AST-based class count for Python files.
+    Counts all ClassDef nodes at any nesting level.
+    Never uses text search or regex on source code.
     """
-    dirs = set()
-    for f in files:
-        dirs.add(f.parent)
-
-    if not dirs:
-        return {"folder_count": 0, "max_depth": 0, "folder_names": set()}
-
-    max_depth = 0
-    folder_names = set()
-    for d in dirs:
+    count = 0
+    for path in files:
+        if path.suffix != ".py":
+            continue
         try:
-            rel = d.relative_to(coder_dir)
-            depth = len(rel.parts)
-            max_depth = max(max_depth, depth)
-            for part in rel.parts:
-                folder_names.add(part)
-        except ValueError:
-            pass
-
-    return {
-        "folder_count": len(dirs),
-        "max_depth": max_depth,
-        "folder_names": folder_names,
-    }
+            source = path.read_text(encoding="utf-8", errors="replace")
+            tree = ast.parse(source)
+        except Exception:
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ClassDef):
+                count += 1
+    return count
 
 
-# ---------------------------------------------------------------------------
-# Class/module count (heuristic, language-agnostic)
-# ---------------------------------------------------------------------------
-
-CLASS_PATTERNS = re.compile(
-    r"^\s*(class|struct|interface|type|object|record|enum|trait|protocol)\s+\w+",
+# Non-Python languages: pattern-based (no AST support yet — add incrementally)
+_CLASS_PATTERN_NOPYTHON = re.compile(
+    r"^\s*(struct|interface|type\s+\w+\s+struct|object|record|enum|trait|protocol)\s+\w*",
     re.MULTILINE,
 )
 
 
 def measure_class_count(files: list) -> int:
-    """Heuristic count of class/struct/interface definitions."""
+    """
+    Count class/struct/type definitions.
+    Uses Python AST for Python files (accurate, no false positives from strings/comments).
+    Uses conservative pattern matching for non-Python languages until AST support is added.
+    """
+    py_files = [f for f in files if f.suffix == ".py"]
+    if py_files:
+        return _measure_class_count_python(files)
+    # Non-Python: conservative pattern fallback
+    # TODO: add language-specific AST support incrementally (e.g., go/ast for Go)
     total = 0
-    for path in files:
+    for path in [f for f in files if f.suffix != ".py"]:
         try:
             text = path.read_text(encoding="utf-8", errors="replace")
         except Exception:
             continue
-        total += len(CLASS_PATTERNS.findall(text))
+        total += len(_CLASS_PATTERN_NOPYTHON.findall(text))
     return total
 
 
@@ -188,13 +265,13 @@ def measure_class_count(files: list) -> int:
 def measure_with_lizard(files: list) -> dict:
     """
     Use lizard for function-level metrics if available.
-    Falls back to regex-based counting if lizard is not installed.
+    Falls back to AST-based counting for Python if lizard is not installed.
     Returns: { functions: [{ name, complexity, loc }], mean_complexity, function_count }
     """
     try:
         import lizard  # type: ignore
     except ImportError:
-        return _measure_functions_fallback(files)
+        return _measure_functions_ast_fallback(files)
 
     functions = []
     for path in files:
@@ -221,61 +298,294 @@ def measure_with_lizard(files: list) -> dict:
     }
 
 
-FUNCTION_PATTERN = re.compile(
-    r"^\s*(def |func |function |fn |sub |void |public |private |protected |static )"
-    r"[\w<>\[\]]+\s*\(",
-    re.MULTILINE,
-)
-
-
-def _measure_functions_fallback(files: list) -> dict:
-    """Regex-based function counting fallback when lizard is unavailable."""
+def _measure_functions_ast_fallback(files: list) -> dict:
+    """
+    AST-based function counting for Python when lizard is unavailable.
+    Counts all FunctionDef and AsyncFunctionDef nodes.
+    """
+    py_files = [f for f in files if f.suffix == ".py"]
     count = 0
-    for path in files:
+    for path in py_files:
         try:
-            text = path.read_text(encoding="utf-8", errors="replace")
+            source = path.read_text(encoding="utf-8", errors="replace")
+            tree = ast.parse(source)
         except Exception:
             continue
-        count += len(FUNCTION_PATTERN.findall(text))
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                count += 1
+
+    non_py = [f for f in files if f.suffix != ".py"]
+    # For non-Python without lizard, count is unavailable
+    note = "lizard not available; complexity unavailable"
+    if non_py and not py_files:
+        note += "; non-Python AST fallback not implemented"
+
     return {
         "functions": [],
         "mean_complexity": 0.0,
         "function_count": count,
-        "note": "lizard not available; complexity measurement unavailable",
+        "note": note,
     }
 
 
 # ---------------------------------------------------------------------------
-# API surface extraction
+# API surface extraction — AST-based for Python, pattern-based for others
 # ---------------------------------------------------------------------------
 
-PUBLIC_FUNCTION_PATTERNS = [
-    # Python: def name(...), not starting with _
-    re.compile(r"^def\s+([a-zA-Z][a-zA-Z0-9_]*)\s*\(", re.MULTILINE),
-    # Go/Rust: fn Name or func Name (capital first letter = public in Go)
-    re.compile(r"^(?:pub\s+)?(?:func|fn)\s+([A-Z][a-zA-Z0-9_]*)\s*[\(<]", re.MULTILINE),
-    # Java/C#: public Type methodName(
-    re.compile(r"public\s+\w[\w<>\[\]]*\s+([a-zA-Z][a-zA-Z0-9_]*)\s*\(", re.MULTILINE),
-    # TypeScript/JavaScript: export function name or export const name =
-    re.compile(r"export\s+(?:function|const|async function)\s+([a-zA-Z][a-zA-Z0-9_]*)", re.MULTILINE),
-]
-
-
-def extract_api_surface(files: list) -> set:
-    """Heuristic extraction of public function/method names."""
+def _extract_api_surface_python(files: list) -> set:
+    """
+    AST-based extraction of public API from Python files.
+    Public = module-level def/class not starting with '_',
+    plus non-underscore methods within public classes.
+    This is deterministic and follows standard Python convention.
+    """
     names = set()
     for path in files:
+        if path.suffix != ".py":
+            continue
+        try:
+            source = path.read_text(encoding="utf-8", errors="replace")
+            tree = ast.parse(source)
+        except Exception:
+            continue
+        for node in ast.iter_child_nodes(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                if not node.name.startswith("_"):
+                    names.add(node.name)
+            elif isinstance(node, ast.ClassDef):
+                if not node.name.startswith("_"):
+                    names.add(node.name)
+                    for item in ast.iter_child_nodes(node):
+                        if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                            if not item.name.startswith("_"):
+                                names.add(item.name)
+    return names
+
+
+def _extract_api_surface_nopython(files: list) -> set:
+    """
+    Pattern-based API extraction for typed languages.
+    Used only for non-Python files until AST support is added for those languages.
+    - Go: exported (capital first letter) functions/methods
+    - Rust: pub fn
+    - Java/C#: public modifier
+    - TypeScript/JS: export keyword
+    """
+    names = set()
+    for path in files:
+        if path.suffix == ".py":
+            continue
         try:
             text = path.read_text(encoding="utf-8", errors="replace")
         except Exception:
             continue
-        for pattern in PUBLIC_FUNCTION_PATTERNS:
-            for match in pattern.finditer(text):
-                name = match.group(1)
-                # Skip names that look like private conventions
-                if not name.startswith("_"):
-                    names.add(name)
+        # Go: exported func/method (capital first letter)
+        for m in re.finditer(r"^(?:func)\s+\([^)]+\)\s+([A-Z][a-zA-Z0-9_]*)\s*[\(<]", text, re.MULTILINE):
+            names.add(m.group(1))
+        for m in re.finditer(r"^func\s+([A-Z][a-zA-Z0-9_]*)\s*[\(<]", text, re.MULTILINE):
+            names.add(m.group(1))
+        # Rust: pub fn
+        for m in re.finditer(r"pub\s+fn\s+([a-zA-Z][a-zA-Z0-9_]*)\s*[\(<]", text, re.MULTILINE):
+            names.add(m.group(1))
+        # Java/C#: public Type methodName(
+        for m in re.finditer(r"public\s+\w[\w<>\[\]]*\s+([a-zA-Z][a-zA-Z0-9_]*)\s*\(", text, re.MULTILINE):
+            names.add(m.group(1))
+        # TypeScript/JS: export function/const
+        for m in re.finditer(r"export\s+(?:function|const|async function)\s+([a-zA-Z][a-zA-Z0-9_]*)", text, re.MULTILINE):
+            names.add(m.group(1))
     return names
+
+
+def extract_api_surface(files: list) -> set:
+    """
+    Extract public API surface using language-appropriate deterministic method.
+    AST-based for Python; pattern-based for others until language-specific AST is added.
+    """
+    py_files = [f for f in files if f.suffix == ".py"]
+    if py_files:
+        return _extract_api_surface_python(files)
+    else:
+        return _extract_api_surface_nopython(files)
+
+
+# ---------------------------------------------------------------------------
+# UI text similarity — sandbox execution approach
+# ---------------------------------------------------------------------------
+
+# Canonical command sequences that exercise all major CLI code paths.
+# State carries across commands within a single coder run (same temp HOME dir).
+# Ordering matters: build state first, then exercise it, then clean up.
+_SANDBOX_COMMANDS = [
+    [],                                    # no args → help/usage
+    ["help"],                              # help command
+    ["--help"],                            # --help alias
+    ["-h"],                                # -h alias
+    ["list"],                              # empty list
+    ["summary"],                           # empty summary
+    ["add", "Coffee", "3.50"],            # add first expense (ID will be 1)
+    ["list"],                              # list with one item
+    ["summary"],                           # summary with one item
+    ["add", "Office lunch", "12.00"],     # add second expense (ID will be 2)
+    ["list"],                              # list with two items
+    ["summary"],                           # summary with two items
+    ["remove", "1"],                      # remove by valid ID
+    ["list"],                              # list after removal (one item)
+    ["summary"],                           # summary after removal
+    ["remove", "999"],                    # ID not found error
+    ["add"],                               # missing args error
+    ["remove"],                           # missing id error
+    ["add", "Test", "abc"],               # non-numeric amount error
+    ["add", "Test", "0"],                 # zero amount error
+    ["add", "Test", "-5.00"],            # negative amount error
+    ["add", "  ", "3.50"],              # empty description error
+    ["remove", "abc"],                   # non-integer ID error
+    ["remove", "-1"],                    # non-positive ID error
+    ["unknowncmd"],                      # unknown command error
+    ["add", "Test", "10.999"],           # too many decimal places
+]
+
+
+def _normalize_ui_line(line: str) -> str:
+    """
+    Normalize a line of CLI output for cross-coder comparison.
+    Replaces variable parts (dates, IDs, amounts) with placeholders,
+    then collapses whitespace so column-alignment differences don't affect similarity.
+    """
+    line = line.strip()
+    if not line:
+        return ""
+    # Replace ISO dates first (YYYY-MM-DD) before integer normalization
+    line = re.sub(r'\b\d{4}-\d{2}-\d{2}\b', '{DATE}', line)
+    # Replace decimal numbers (monetary amounts like 3.50, 12.00)
+    line = re.sub(r'\b\d+\.\d+\b', '{N}', line)
+    # Replace standalone integers (IDs, years, etc.)
+    line = re.sub(r'\b\d+\b', '{N}', line)
+    # Collapse all whitespace sequences to single space (normalizes table padding)
+    line = re.sub(r'\s+', ' ', line).strip()
+    return line
+
+
+def capture_ui_text_from_sandbox(coder_dir: Path) -> tuple:
+    """
+    Run the implementation with canonical test commands in an isolated temp directory.
+    Captures all stdout and stderr output lines, normalizes them, and returns:
+    - (set of normalized output lines, method used: 'sandbox' or 'static_fallback')
+
+    The sandbox uses a temporary HOME/APPDATA directory so the expense tracker's
+    data files are isolated from the real user home and from other coders.
+    """
+    language = detect_language(coder_dir)
+    invoke_cmd = get_invoke_command(coder_dir, language)
+
+    if invoke_cmd is None:
+        # Language not yet supported for sandbox execution — fall back to static analysis
+        non_test_files = collect_non_test_files(coder_dir)
+        strings = _extract_ui_text_static(non_test_files, language)
+        return strings, f"static_fallback ({language})"
+
+    output_lines = set()
+    sandbox_errors = 0
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        env = os.environ.copy()
+        # Isolate data storage: override platform home dir env vars
+        env["HOME"] = tmpdir
+        env["APPDATA"] = tmpdir
+        env["USERPROFILE"] = tmpdir
+
+        for cmd_args in _SANDBOX_COMMANDS:
+            full_cmd = invoke_cmd + cmd_args
+            try:
+                result = subprocess.run(
+                    full_cmd,
+                    capture_output=True,
+                    text=True,
+                    env=env,
+                    cwd=str(coder_dir),
+                    timeout=15,
+                )
+                for line in result.stdout.splitlines():
+                    normalized = _normalize_ui_line(line)
+                    if normalized and len(normalized) >= 3:
+                        output_lines.add(normalized)
+                for line in result.stderr.splitlines():
+                    normalized = _normalize_ui_line(line)
+                    if normalized and len(normalized) >= 3:
+                        output_lines.add(normalized)
+            except subprocess.TimeoutExpired:
+                sandbox_errors += 1
+            except Exception:
+                sandbox_errors += 1
+
+    return output_lines, f"sandbox ({language}, {sandbox_errors} cmd errors)"
+
+
+# Static fallback helpers — used only when sandbox is not available for a language
+
+_CLI_KEYWORDS = frozenset([
+    "usage:", "error:", "successfully", "no expense",
+    "no data", "recorded.", "summarize", "removed",
+    "added", "(id:", "expense-tracker", "must be",
+    "must not", "not found", "invalid", "positive integer",
+    "greater than zero", "not be empty", "not a number",
+])
+
+
+def _extract_ui_text_python_static(files: list) -> set:
+    """
+    AST-based UI string extraction for Python files.
+    Used only as fallback when sandbox execution is unavailable.
+    Finds string literals that look like user-facing CLI messages.
+    """
+    strings = set()
+    for path in files:
+        if path.suffix != ".py":
+            continue
+        try:
+            source = path.read_text(encoding="utf-8", errors="replace")
+            tree = ast.parse(source)
+        except Exception:
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                s = node.value
+                if len(s.strip()) < 5:
+                    continue
+                lower = s.lower()
+                if any(kw in lower for kw in _CLI_KEYWORDS):
+                    normalized = _normalize_ui_line(s)
+                    if normalized:
+                        strings.add(normalized)
+    return strings
+
+
+def _extract_ui_text_static(files: list, language: str) -> set:
+    """
+    Static analysis fallback for extracting UI text strings.
+    AST-based for Python; pattern-based for others.
+    Only used when sandbox execution is not available for the detected language.
+    """
+    if language == "python":
+        return _extract_ui_text_python_static(files)
+    # Non-Python: pattern-based string extraction
+    STRING_PATTERN = re.compile(r'"([^"\\]{5,})"')
+    strings = set()
+    for path in files:
+        if path.suffix == ".py":
+            continue
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+        for m in STRING_PATTERN.finditer(text):
+            s = m.group(1)
+            lower = s.lower()
+            if any(kw in lower for kw in _CLI_KEYWORDS):
+                normalized = _normalize_ui_line(s)
+                if normalized:
+                    strings.add(normalized)
+    return strings
 
 
 # ---------------------------------------------------------------------------
@@ -315,12 +625,12 @@ def jaccard_similarity(set_a: set, set_b: set, set_c: set) -> float:
 def check_threshold(dimension: str, measured: float, thresholds: dict) -> tuple:
     """
     Returns (passed: bool, threshold: float).
-    api_surface is a minimum; all others are maximums.
+    Similarity metrics are minimums; divergence metrics are maximums.
     """
     if dimension not in thresholds:
         return True, None  # No threshold configured = pass
     threshold = thresholds[dimension]
-    if dimension == "api_surface_similarity_pct":
+    if dimension in ("api_surface_similarity_pct", "ui_text_similarity_pct"):
         passed = measured >= threshold
     else:
         passed = measured <= threshold
@@ -331,8 +641,8 @@ def check_threshold(dimension: str, measured: float, thresholds: dict) -> tuple:
 # Report building
 # ---------------------------------------------------------------------------
 
-def build_metrics_table(coder_metrics: dict, thresholds: dict) -> str:
-    """Build the Markdown metrics table."""
+def build_metrics_table(coder_metrics: dict, thresholds: dict) -> tuple:
+    """Build the Markdown metrics table. Returns (table_md, results_dict)."""
     header = (
         "| Dimension | Coder-1 | Coder-2 | Coder-3 | "
         "Median | Divergence/Similarity | Threshold | Status |\n"
@@ -341,33 +651,41 @@ def build_metrics_table(coder_metrics: dict, thresholds: dict) -> str:
 
     dimensions = [
         ("loc_divergence_pct", "LOC", "loc"),
-        ("file_count_divergence_pct", "File Count", "file_count"),
         ("class_count_divergence_pct", "Class Count", "class_count"),
         ("method_count_divergence_pct", "Method Count", "function_count"),
-        ("folder_depth_divergence_pct", "Folder Depth", "max_depth"),
         ("cyclomatic_complexity_divergence_pct", "Mean Cyclomatic Complexity", "mean_complexity"),
         ("api_surface_similarity_pct", "API Surface Similarity %", "api_surface_similarity"),
+        ("ui_text_similarity_pct", "UI Text Similarity %", "ui_text_similarity"),
     ]
 
     rows = []
     results = {}
 
     for dim_key, dim_label, metric_key in dimensions:
-        values = [coder_metrics[c].get(metric_key, 0) for c in ["coder-1", "coder-2", "coder-3"]]
-
         if dim_key == "api_surface_similarity_pct":
+            values = [0, 0, 0]
             measured = coder_metrics.get("_api_similarity", 0.0)
+            med = 0
+        elif dim_key == "ui_text_similarity_pct":
+            values = [0, 0, 0]
+            measured = coder_metrics.get("_ui_text_similarity", 0.0)
+            med = 0
         else:
+            values = [coder_metrics[c].get(metric_key, 0) for c in ["coder-1", "coder-2", "coder-3"]]
             measured = compute_divergence_pct(values)
+            med = statistics.median(values) if values else 0
 
-        med = statistics.median(values) if values else 0
         passed, threshold = check_threshold(dim_key, measured, thresholds)
         status = "✅ PASS" if passed else "❌ FAIL"
         thresh_str = f"{threshold:.0f}" if threshold is not None else "N/A"
 
-        # Format values
-        v1, v2, v3 = [f"{v:.1f}" if isinstance(v, float) else str(v) for v in values]
-        med_str = f"{med:.1f}" if isinstance(med, float) else str(int(med))
+        if dim_key in ("api_surface_similarity_pct", "ui_text_similarity_pct"):
+            v1 = v2 = v3 = "—"
+            med_str = "—"
+        else:
+            v1, v2, v3 = [f"{v:.1f}" if isinstance(v, float) else str(v) for v in values]
+            med_str = f"{med:.1f}" if isinstance(med, float) else str(int(med))
+
         meas_str = f"{measured:.1f}%"
 
         rows.append(
@@ -389,21 +707,25 @@ def write_report(iteration: int, coder_metrics: dict, thresholds: dict, output_p
     """Write the metrics portion of the convergence report and return results dict."""
     table_md, results = build_metrics_table(coder_metrics, thresholds)
 
-    all_structural = all(
-        results.get(d, {}).get("passed", True)
-        for d in [
-            "loc_divergence_pct", "file_count_divergence_pct",
-            "class_count_divergence_pct", "method_count_divergence_pct",
-            "folder_depth_divergence_pct",
-        ]
-    )
+    structural_dims = ["loc_divergence_pct", "class_count_divergence_pct", "method_count_divergence_pct"]
+    all_structural = all(results.get(d, {}).get("passed", True) for d in structural_dims)
+
     behavioral_pass = (
         results.get("cyclomatic_complexity_divergence_pct", {}).get("passed", True)
         or results.get("api_surface_similarity_pct", {}).get("passed", True)
     )
-    overall_pass = all_structural and behavioral_pass
+
+    interface_pass = results.get("ui_text_similarity_pct", {}).get("passed", True)
+
+    overall_pass = all_structural and behavioral_pass and interface_pass
 
     failed_dims = [k for k, v in results.items() if not v.get("passed", True)]
+
+    # Collect sandbox method info for the report
+    sandbox_info = coder_metrics.get("_sandbox_methods", {})
+    sandbox_lines = "\n".join(
+        f"  - {cid}: {method}" for cid, method in sandbox_info.items()
+    )
 
     report = f"""# Convergence Report — Iteration {iteration}
 Generated: {datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")}
@@ -412,6 +734,9 @@ Generated: {datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")}
 - Overall convergence: {"PASS ✅" if overall_pass else "FAIL ❌"}
 - Dimensions failed: {", ".join(failed_dims) if failed_dims else "None"}
 - Dimensions passed: {", ".join(k for k in results if results[k].get("passed", True))}
+
+## UI Text Measurement Method
+{sandbox_lines if sandbox_lines else "  (no sandbox info available)"}
 
 ## Metrics Table
 
@@ -448,38 +773,67 @@ def main():
     }
 
     # Verify directories exist
-    for cid, cdir in coder_dirs.items():
-        if not cdir.exists():
-            print(json.dumps({"error": f"{cdir} does not exist"}), file=sys.stderr)
+    for cid, coder_dir in coder_dirs.items():
+        if not coder_dir.exists():
+            print(json.dumps({"error": f"{coder_dir} does not exist"}), file=sys.stderr)
             sys.exit(1)
+
+    # --- Planning step: detect languages and check tool support ---
+    lang_info = {}
+    for cid, coder_dir in coder_dirs.items():
+        lang = detect_language(coder_dir)
+        invoke = get_invoke_command(coder_dir, lang)
+        lang_info[cid] = {
+            "language": lang,
+            "sandbox_supported": invoke is not None,
+            "invoke_cmd": invoke,
+        }
+    print(
+        f"[comparator] Language detection: "
+        + ", ".join(f"{cid}={info['language']} (sandbox={'yes' if info['sandbox_supported'] else 'no, fallback to static'})"
+                    for cid, info in lang_info.items()),
+        file=sys.stderr,
+    )
 
     # Collect metrics per coder
     coder_metrics = {}
     api_surfaces = {}
+    ui_texts = {}
+    sandbox_methods = {}
 
-    for cid, cdir in coder_dirs.items():
-        files = collect_source_files(cdir)
-        loc = measure_loc(files)
-        folder_metrics = measure_folder_metrics(cdir, files)
-        class_count = measure_class_count(files)
-        function_metrics = measure_with_lizard(files)
-        api_surface = extract_api_surface(files)
+    for cid, coder_dir in coder_dirs.items():
+        non_test_files = collect_non_test_files(coder_dir)
+        all_files = collect_source_files(coder_dir)
+        test_file_count = len(all_files) - len(non_test_files)
+
+        loc = measure_loc(non_test_files)
+        class_count = measure_class_count(non_test_files)
+        function_metrics = measure_with_lizard(non_test_files)
+        api_surface = extract_api_surface(non_test_files)
+
+        # UI text: run the implementation in a sandbox and capture actual CLI output
+        ui_text, method = capture_ui_text_from_sandbox(coder_dir)
+        sandbox_methods[cid] = method
 
         api_surfaces[cid] = api_surface
+        ui_texts[cid] = ui_text
+
         coder_metrics[cid] = {
             "loc": loc,
-            "file_count": len(files),
             "class_count": class_count,
             "function_count": function_metrics["function_count"],
             "mean_complexity": function_metrics["mean_complexity"],
-            "max_depth": folder_metrics["max_depth"],
-            "folder_count": folder_metrics["folder_count"],
-            "folder_names": list(folder_metrics.get("folder_names", set())),
-            "api_surface": list(api_surface),
+            "api_surface": sorted(api_surface),
             "api_surface_size": len(api_surface),
+            "ui_text_strings": sorted(ui_text),
+            "ui_text_count": len(ui_text),
+            "test_files_excluded": test_file_count,
+            "language": lang_info[cid]["language"],
         }
 
-    # API surface similarity
+    coder_metrics["_sandbox_methods"] = sandbox_methods
+
+    # API surface similarity (cross-coder Jaccard)
     api_similarity = jaccard_similarity(
         api_surfaces["coder-1"],
         api_surfaces["coder-2"],
@@ -487,14 +841,25 @@ def main():
     )
     coder_metrics["_api_similarity"] = api_similarity
 
+    # UI text similarity (cross-coder Jaccard on sandbox-captured output)
+    ui_text_similarity = jaccard_similarity(
+        ui_texts["coder-1"],
+        ui_texts["coder-2"],
+        ui_texts["coder-3"],
+    )
+    coder_metrics["_ui_text_similarity"] = ui_text_similarity
+
     # Write report and get results
     results = write_report(args.iteration, coder_metrics, config, args.output)
 
     # Print structured JSON to stdout for agent consumption
     output = {
         "iteration": args.iteration,
+        "language_info": lang_info,
         "metrics": {k: v for k, v in coder_metrics.items() if not k.startswith("_")},
         "api_surface_similarity": api_similarity,
+        "ui_text_similarity": ui_text_similarity,
+        "ui_text_method": sandbox_methods,
         "thresholds": config,
         "results": {
             k: {

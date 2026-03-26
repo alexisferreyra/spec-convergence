@@ -1,0 +1,183 @@
+# Algorithms
+
+---
+
+### ALG-001: Generate Next Unique ID
+Purpose: Compute the next unique integer ID for a new expense record such that IDs are monotonically increasing and never reused, including across sessions where all expenses have been deleted.
+Inputs:
+- `existing_records` — a list of DS-001 ExpenseRecord values (may be empty)
+- `last_id` — a PositiveInteger representing the highest ID ever assigned, loaded from the storage file (DS-005); pass 0 on the very first invocation before any ID has ever been assigned
+Output: `PositiveInteger` — the next available unique ID
+Complexity: O(n) time, O(1) space
+
+```pseudocode
+function generate_next_id(existing_records: List<ExpenseRecord>, last_id: PositiveInteger) -> PositiveInteger:
+  if existing_records is empty:
+    return last_id + 1
+  current_max = maximum value of record.id FOR EACH record IN existing_records
+  return max(current_max, last_id) + 1
+```
+
+Edge cases:
+- Empty list with last_id = 0 (first ever expense): returns 1.
+- Empty list with last_id = 5 (all expenses deleted, five previously assigned): returns 6 — previously used IDs are NOT reused.
+- Non-empty list with gaps from deletions (e.g., IDs 1, 3, 5 after deletions): returns 6, not 2 — ensures no ID reuse even after removes.
+- Integer overflow: not expected in practice for personal use (up to 10,000 records per NFR-004), but implementations should use a data type capable of holding at least 2^31 - 1.
+
+**No-reuse guarantee across sessions:** The no-reuse guarantee applies across sessions. If all expenses are deleted and new ones are added in a future session, the new IDs MUST NOT be previously-used values. To guarantee this, callers MUST pass the `last_id` value loaded from the storage file (DS-005), not derive it solely from the current expense list. After assigning a new ID, the Storage Layer MUST update `last_id` to the newly assigned value before persisting.
+
+---
+
+### ALG-002: Parse and Validate Amount
+Purpose: Convert a user-supplied string into a fixed-point two-decimal-place monetary value, rejecting invalid inputs.
+Inputs: `raw_input` — a string token from the command line
+Output: `FixedDecimal(2)` on success, or a `ParseError` on failure
+Complexity: O(k) where k is the length of the input string
+
+```pseudocode
+function parse_amount(raw_input: String) -> Result<FixedDecimal(2), ParseError>:
+  trimmed = trim_whitespace(raw_input)
+  if trimmed is empty:
+    return ParseError("amount is required")
+
+  // Attempt to parse as a decimal number
+  parsed = try_parse_decimal(trimmed)
+  if parsed fails:
+    return ParseError("amount must be a number (e.g., 9.99 or 10)")
+
+  // Check decimal precision: reject more than 2 decimal places
+  decimal_part = extract_decimal_part(trimmed)
+  if length(decimal_part) > 2:
+    return ParseError("amount must have at most two decimal places")
+
+  // Round to exactly 2 decimal places for storage
+  value = round_half_up(parsed, 2)
+
+  // Validate range
+  if value <= 0:
+    return ParseError("amount must be greater than zero")
+
+  return value
+```
+
+Edge cases:
+- Input "10" (no decimal): valid, stored as 10.00.
+- Input "10.5": valid, stored as 10.50.
+- Input "10.999": rejected — more than two decimal places.
+- Input "-5.00": rejected — not greater than zero.
+- Input "0": rejected — must be greater than zero.
+- Input "0.00": rejected — must be greater than zero.
+- Input "abc": rejected — not parseable as a number.
+
+> **Implementation note (ALG-002 and ALG-003):** All amount values must be represented and computed using the platform's fixed-precision decimal arithmetic type (e.g., Python's `decimal.Decimal`). Use ROUND_HALF_UP rounding mode when rounding to 2 decimal places. Do not convert amounts to integer cents for arithmetic. All intermediate summation values must remain in the fixed-precision decimal type throughout; convert to a formatted string only at the display formatting stage.
+
+---
+
+### ALG-003: Compute Monthly Summary
+Purpose: Group a list of expense records by calendar month and year, computing the sum of amounts per group.
+Inputs: `records` — a list of DS-001 ExpenseRecord values (may be empty)
+Output: a list of DS-002 MonthlySummaryRecord values sorted chronologically ascending
+Complexity: O(n log n) time, O(m) space where n = number of records, m = number of distinct month/year groups
+
+```pseudocode
+function compute_monthly_summary(records: List<ExpenseRecord>) -> List<MonthlySummaryRecord>:
+  if records is empty:
+    return empty list
+
+  // Build a map from (year, month) to accumulated total
+  totals = empty Map<(Integer, Integer[1..12]), FixedDecimal(2)>
+
+  for each record in records:
+    key = (record.date.year, record.date.month)
+    if key exists in totals:
+      totals[key] = totals[key] + record.amount
+    else:
+      totals[key] = record.amount
+
+  // Convert map entries to MonthlySummaryRecord structs
+  result = empty List<MonthlySummaryRecord>
+  for each (year, month), total in totals:
+    summary = MonthlySummaryRecord {
+      year:        year,
+      month:       month,
+      month_label: month_number_to_label(month),  // e.g., 1 -> "January"
+      total:       total
+    }
+    append summary to result
+
+  // Sort chronologically: primary key = year ascending, secondary key = month ascending
+  sort result by (summary.year, summary.month) ascending
+
+  return result
+```
+
+Edge cases:
+- Empty input: returns empty list (caller displays "no data" message).
+- Single record: returns a list of one MonthlySummaryRecord.
+- Multiple records in same month: total is their sum.
+- Records spanning multiple years: each distinct (year, month) pair is a separate entry.
+- Mathematical correctness invariant: sum of all `total` fields in result equals sum of all `record.amount` fields in input.
+
+---
+
+### ALG-004: Atomic File Write
+Purpose: Write the serialized expense list to disk without risk of data loss or corruption if the write is interrupted.
+Inputs:
+- `target_path` — the canonical path of the expense storage file (from DS-004)
+- `serialized_data` — the complete serialized representation of the current expense list (a byte sequence)
+Output: Success signal or WriteError
+Complexity: O(n) time and space, where n = size of serialized data
+
+```pseudocode
+function atomic_write(target_path: FilesystemPath, serialized_data: Bytes) -> Result<Void, WriteError>:
+  // Derive a temporary file path in the same directory (same filesystem as target)
+  dir = parent_directory(target_path)
+  temp_path = dir + path_separator + "_expenses_tmp_" + random_suffix() + extension(target_path)
+
+  // Write full content to the temporary file
+  result = write_bytes_to_file(temp_path, serialized_data)
+  if result is error:
+    attempt delete_file(temp_path)  // best-effort cleanup
+    return WriteError("could not write to temporary file: " + result.message)
+
+  // Flush OS buffers to ensure bytes reach storage medium
+  result = flush_and_sync(temp_path)
+  if result is error:
+    attempt delete_file(temp_path)
+    return WriteError("could not sync temporary file: " + result.message)
+
+  // Atomically rename temp file to target (atomic on POSIX; best-effort on Windows)
+  result = rename_file(temp_path, target_path)
+  if result is error:
+    attempt delete_file(temp_path)
+    return WriteError("could not finalize write: " + result.message)
+
+  return Success
+```
+
+Edge cases:
+- Target file does not yet exist (first write): rename from temp creates it.
+- Storage directory does not yet exist: caller (Storage Layer) must create the directory before calling this function.
+- Write interrupted before rename: temp file is left behind; target file is unchanged (data integrity preserved). On next startup, the temp file may be cleaned up by the Storage Layer.
+- Windows rename semantics: on Windows, rename over an existing file is not guaranteed atomic at the OS level; implementations should document this limitation but still use the rename approach as it is the closest available approximation.
+
+---
+
+## Public Function Signatures for algorithms.py
+
+The following three functions must be the only public module-level exports of `algorithms.py`:
+
+```
+generate_next_id(existing_records: list, last_id: int) -> int
+  ALG-001. Returns the next monotonically increasing integer ID that has never been assigned before.
+  existing_records: the current in-memory expense list (may be empty).
+  last_id: the highest ID ever assigned, loaded from the storage file (DS-005); pass 0 if no ID has ever been assigned.
+
+parse_amount(raw_input: str) -> FixedDecimal(2)
+  ALG-002. Returns a value rounded to 2 decimal places, or raises ParseError.
+
+compute_monthly_summary(records: list) -> list
+  ALG-003. Returns a list of MonthlySummaryRecord sorted chronologically.
+```
+
+All other helper functions within `algorithms.py` (e.g., internal string-to-decimal conversion, month-label mapping) must be private (prefixed with underscore or equivalent convention). Do not add a public `run_cli` or `month_to_name` function.

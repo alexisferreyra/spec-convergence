@@ -30,15 +30,14 @@ From `config/convergence.md`, extract these values using the `Value:` line immed
 ```
 max_iterations
 loc_divergence_pct
-file_count_divergence_pct
 class_count_divergence_pct
 method_count_divergence_pct
-folder_depth_divergence_pct
 cyclomatic_complexity_divergence_pct
 api_surface_similarity_pct
+ui_text_similarity_pct
 ```
 
-The `api_surface_similarity_pct` threshold is a **minimum** (measured value must be >= threshold).
+Similarity metrics (`api_surface_similarity_pct`, `ui_text_similarity_pct`) are **minimums** (measured value must be >= threshold).
 All `_divergence_pct` thresholds are **maximums** (measured value must be <= threshold).
 
 ---
@@ -50,8 +49,9 @@ Read the metrics table from the convergence report. For each dimension:
 - Record: PASS or FAIL with the measured value and threshold
 
 **Acceptance criteria** (from `config/convergence.md`):
-- ALL structural thresholds must pass: `loc`, `file_count`, `class_count`, `method_count`, `folder_depth`
+- ALL structural thresholds must pass: `loc`, `class_count`, `method_count`
 - At least ONE behavioral threshold must pass: `cyclomatic_complexity` OR `api_surface_similarity`
+- Interface threshold must pass: `ui_text_similarity`
 
 ---
 
@@ -166,7 +166,7 @@ These clarifications are needed because the following convergence dimensions fai
 - Affects dimension: [dimension name and measured value]
 - Current spec location: [Component/ALG/DS/API section reference]
 - Observed divergence: [concrete description of how coders implemented this differently]
-- Required clarification: [exact instruction — what algorithm step, interface parameter, or component boundary to specify]
+- Required clarification: [exact instruction — what algorithm step, interface parameter, component boundary, or exact output string to specify]
 - Do not change: [what is already well-specified]
 ```
 
@@ -178,15 +178,15 @@ Do NOT write `specs/feedback_highlevel_{N}.md` if re-entering at tech spec — t
 
 Before deciding to re-enter at `high_level_spec`, consider this optimization:
 
-If ALL structural thresholds pass but behavioral thresholds fail (cyclomatic complexity and/or API surface), you may skip the high-level spec re-run and re-enter directly at `tech_spec`. This is because behavioral divergence is almost always caused by algorithmic underspecification in the tech spec, not requirement ambiguity.
+If ALL structural thresholds pass but behavioral/interface thresholds fail, you may skip the high-level spec re-run and re-enter directly at `tech_spec`. This is because behavioral and interface divergence is almost always caused by algorithmic or contract underspecification in the tech spec, not requirement ambiguity.
 
 Apply this optimization when:
 - `loc_divergence_pct` PASSES
-- `file_count_divergence_pct` PASSES
-- `folder_depth_divergence_pct` PASSES
-- Only `cyclomatic_complexity` and/or `api_surface` FAIL
+- `class_count_divergence_pct` PASSES
+- `method_count_divergence_pct` PASSES
+- Only `cyclomatic_complexity`, `api_surface_similarity`, and/or `ui_text_similarity` FAIL
 
-In this case, note in your report: "Structural convergence achieved. Re-entering at tech spec to resolve behavioral divergence only."
+In this case, note in your report: "Structural convergence achieved. Re-entering at tech spec to resolve behavioral/interface divergence only."
 
 ---
 
@@ -194,10 +194,12 @@ In this case, note in your report: "Structural convergence achieved. Re-entering
 
 The feedback you generate directly determines whether the next iteration converges. Low-quality feedback ("make the spec clearer") is worse than no feedback. High-quality feedback is:
 
-**Specific:** Names the exact spec section (e.g., "ALG-002, step 3") not just the document.
+**Specific:** Names the exact spec section (e.g., "ALG-002, step 3" or "api-surface.md, Command: add, error outputs") not just the document.
 
-**Causal:** Explains the causal chain: "Coders disagreed on whether to validate input at component boundary X or within function Y, causing a 47% complexity divergence — because the error handling strategy in Section 8 says 'validate inputs' without specifying where."
+**Causal:** Explains the causal chain: "Coders diverged on the exact wording of the 'ID not found' error message because api-surface.md specifies the error as `Error: no expense with ID {id} found.` but does not use bold or literal formatting, leaving coders uncertain whether to use the period at the end."
 
-**Prescriptive:** Tells the spec agent what to ADD, not just what was wrong: "Add a rule to Section 8 that all input validation occurs at the component boundary before dispatch, never within business logic functions."
+**Prescriptive:** Tells the spec agent what to ADD, not just what was wrong: "Add a rule to api-surface.md that all error message strings must be copied verbatim including punctuation."
 
 **Bounded:** Specifies what NOT to change, to prevent the spec agent from over-correcting.
+
+**For ui_text_similarity failures:** Always quote the exact strings that differed. The fix is almost always to add the exact required string to api-surface.md with explicit verbatim formatting.

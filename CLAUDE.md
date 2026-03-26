@@ -81,6 +81,7 @@ Execute these in order. After each stage, update `state/pipeline_state.json`.
 
 For each coder ID in [1, 2, 3]:
 
+0. **Workspace cleanup is automatic** — the `PreToolUse` hook (`scripts/pre_coder_agent_hook.sh`) detects coder agent invocations via the `"Coder ID: coder-{N}"` marker in the prompt and wipes the workspace before the agent runs. No manual Bash cleanup step is needed.
 1. Read `agents/coder_agent.md`
 2. Read all files in `specs/high-level-spec/` and `specs/tech-spec/`
 3. Invoke the Agent tool (no isolation — each coder writes to its own folder):
