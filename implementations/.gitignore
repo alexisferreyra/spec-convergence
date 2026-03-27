@@ -1,0 +1,18 @@
+# Build artifacts and binaries for all coder workspaces.
+# Coders (and the comparator) write compiled binaries, test binaries,
+# coverage files, and sandbox data into build/ — never into source directories.
+*/build/
+*/out/
+
+# Go binaries (POSIX: no extension; Windows: .exe)
+**/expense-tracker-bin
+**/expense-tracker-bin.exe
+**/*.test
+**/*.out
+
+# Python bytecode
+**/__pycache__/
+**/*.pyc
+
+# Rust
+**/target/

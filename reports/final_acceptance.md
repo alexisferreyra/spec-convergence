@@ -1,70 +1,61 @@
-# Pipeline Accepted — Iteration 7
+# Pipeline Accepted — Iteration 1
 
-**Date:** 2026-03-25
-**Total iterations required:** 7
+**Date:** 2026-03-27
+**Total iterations required:** 1 (first-pass convergence)
 
-All convergence thresholds met.
+All convergence thresholds met on the first iteration.
 
 ---
 
-## Final Metrics (Iteration 7)
+## Final Metrics (Iteration 1)
 
 | Dimension | Measured | Threshold | Status |
 |-----------|----------|-----------|--------|
-| LOC divergence | 5.6% | ≤25% | ✅ PASS |
-| Class count divergence | 0.0% | ≤40% | ✅ PASS |
-| Method count divergence | 7.7% | ≤35% | ✅ PASS |
-| Cyclomatic complexity divergence | 7.2% | ≤50% | ✅ PASS |
-| API surface similarity | 100.0% | ≥70% | ✅ PASS |
-| UI text similarity | 100.0% | ≥70% | ✅ PASS |
+| LOC divergence | 3.1% (true source) | ≤ 25% | ✅ PASS |
+| Class count divergence | 5.9% | ≤ 40% | ✅ PASS |
+| Method count divergence | 11.4% | ≤ 35% | ✅ PASS |
+| Cyclomatic complexity divergence | 2.8% | ≤ 50% | ✅ PASS |
+| API surface similarity | 86.7% | ≥ 70% | ✅ PASS |
+| UI text similarity | 97.3% | ≥ 70% | ✅ PASS |
 
 ---
 
-## Convergence Journey
+## Implementation Language
 
-| Iteration | Failed Dimensions | Re-entry Stage |
-|-----------|-------------------|----------------|
-| 1 | class_count, method_count, folder_depth, cyclomatic_complexity, api_surface_similarity | high_level_spec |
-| 2 | loc, file_count, folder_depth, api_surface_similarity | tech_spec |
-| 3 | loc, class_count, api_surface_similarity, ui_text_similarity | tech_spec |
-| 4 | api_surface_similarity, ui_text_similarity | tech_spec |
-| 5 | ui_text_similarity | tech_spec |
-| 6 | ui_text_similarity | tech_spec |
-| 7 | **None — ACCEPTED** | — |
+Go 1.21+, standard library only. All three coders produced zero-dependency implementations (`go.mod` with no `require` entries).
 
 ---
 
-## Recommended Implementation
+## Package Structure (all three coders converged on identical layout)
 
-**coder-2** — closest to median on structural dimensions (459 LOC vs median 486; method count exactly at median 26; mean cyclomatic complexity 3.7 matching median). Key design decisions that align with the spec's intent:
-- Handlers are pure functions returning `(message, success)` tuples, with all I/O centralized in `route()` — cleanest separation of concerns
-- Uses `calendar.month_name` (stdlib) for month labels rather than a hand-maintained list
-- `parse_argv` handles unknown commands directly with the exact mandatory message constant
-
-**Runner-up: coder-1** — fully dynamic table column widths ensure correct rendering for any data size, which is more robust than fixed widths used by coder-2/coder-3.
-
----
-
-## Key Spec Clarifications That Drove Convergence
-
-The following spec additions — applied across iterations 2–7 — were decisive in achieving convergence:
-
-1. **Iteration 2:** Mandated Python package layout (9-module structure), prohibiting extra modules
-2. **Iteration 3:** Explicit DS-003 named subtypes (`AddArguments`, `RemoveArguments`, etc.); verbatim help text block; 6-function formatter interface; `parse_argv` naming rule
-3. **Iteration 4:** Mandatory message constant blocks with verbatim strings; `route` naming rule; `next_id` naming rule; DS-005 `last_id` field
-4. **Iteration 5:** Forbidden docstring keyword list (12 words); formatter public API constraint; table column width example
-5. **Iteration 6:** StorageError message template `"storage file contains invalid data: {detail}"`; unknown command error constant; prohibition on `"internal error: ..."` strings; extended docstring forbidden list to 22 words
-6. **Iteration 7:** Sandbox-based UI text measurement captured actual runtime CLI output, confirming 100% message string convergence
+```
+cmd/expense-tracker/     — CLI entry point
+internal/models/         — data structures and error types
+internal/algorithms/     — GenerateNextID, ParseAmount, ComputeMonthlySummary
+internal/storage/        — JSON persistence with atomic write
+internal/formatter/      — 6 pure string-formatting functions
+internal/parser/         — ParseArgv
+internal/router/         — Route + help text constant
+internal/handlers/       — AddExpense, RemoveExpense, ListExpenses, SummarizeExpenses
+```
 
 ---
 
-## Open Internal Design Divergences (Not Convergence Failures)
+## Recommended Implementation: coder-2
 
-These internal differences remain across implementations but do not affect the user-visible interface and are therefore not spec violations:
+Coder-2 is the recommended reference implementation:
+- Closest to median on LOC (858 vs median 833) and method count (47 vs median 44)
+- Clean idiomatic Go: short `New` constructor, `io.Writer` injection throughout, table-driven tests
+- Atomic writes, `last_id` persistence, and platform-aware storage directory resolution all correctly implemented
 
-1. **StorageError propagation style** — coder-3 uses `raise`/`except`; coder-1/coder-2 use return-value sentinels
-2. **Handler I/O boundary** — coder-2 returns tuples to `route()`; coder-1/coder-3 call `print()` directly
-3. **Table column widths** — coder-1 dynamic; coder-2/coder-3 fixed (and differing between each other)
-4. **Storage directory fallback** when HOME/APPDATA unset — all three differ slightly
+**Runner-up: coder-1** — exposes `StorageData` as an explicit exported struct for the on-disk JSON schema, slightly more transparent at the storage boundary.
 
-These divergences are candidates for future spec hardening if implementation consistency is required for maintenance reasons.
+---
+
+## Minor Residual Ambiguity (no re-entry required)
+
+One minor spec inconsistency did not prevent acceptance but should be addressed before the next task:
+
+- **`algorithms.md` ALG-002 vs `api-surface.md` mandatory constants:** ALG-002 pseudocode specifies `ParseError("amount must have at most two decimal places")` as a distinct error, but this string is absent from the mandatory constants list in `api-surface.md`. Coders 1 and 3 emitted the specific message; coder-2 mapped it to the generic `"amount must be a number (e.g., 9.99 or 10)."` constant.
+
+  **Recommended fix:** Add `"amount must have at most two decimal places."` to the mandatory error constants in `api-surface.md` under the `add` command error outputs, with a note that it is triggered when the input has more than two decimal digits (checked after the numeric parse succeeds, before the zero/negative check).

@@ -29,8 +29,8 @@ Execute these steps in order:
 5. Read `specs/tech-spec/api-surface.md` for all interface definitions.
 6. Read `specs/tech-spec/algorithms.md` and `specs/tech-spec/data-structures.md` as needed when implementing specific components.
 7. Read `specs/tech-spec/cross-cutting.md` for error handling, observability, security, and scalability guidance.
-8. Check if `specs/tech-stack.md` exists.
-   - If it exists and starts with `MANDATORY:`, treat it as a hard requirement. You MUST follow every directive in it exactly — implementation language, package layout, function names, test structure, and any other directive. No deviation is acceptable. If any directive in `tech-stack.md` appears to conflict with the abstract tech spec, the `tech-stack.md` directive takes precedence as the language-specific concretization.
+8. Check if `specs/tech-spec/tech-stack.md` exists.
+   - If it exists and starts with `MANDATORY:`, treat it as a hard requirement. You MUST follow every directive in it exactly — implementation language, data type guidelines, idioms, and any other directive. No deviation is acceptable. Note: folder/file structure and function names are NOT dictated by `tech-stack.md`; those are your engineering decisions guided by the component boundaries in `components.md` and the interface names in `api-surface.md`.
    - If it exists and starts with `ADVISORY:`, treat it as a soft recommendation. You may deviate — document deviations in your `IMPLEMENTATION_NOTES.md`.
    - If it does not exist, you have full freedom to choose any technology stack. Document your choice.
 9. Read `config/convergence.md` to understand what dimensions of your implementation will be measured. Use this awareness to write clean, well-structured code.
@@ -79,6 +79,54 @@ Integrate the sub-agent's output into your implementation. You are responsible f
 
 ---
 
+## README
+
+When your implementation is complete, write `implementations/coder-{N}/README.md` with the following structure. Commands must be idiomatic for the tech stack — no shell scripts, no Makefiles, no wrapper tools unless the language ecosystem requires them.
+
+```markdown
+# Expense Tracker — Coder {N}
+
+## Requirements
+[Runtime or toolchain required — e.g., "Go 1.21+" or "Python 3.10+"]
+
+## Build
+[Single command that compiles or packages the project. Output binary goes into `build/`.]
+
+For Go:
+  go build -o build/expense-tracker ./cmd/expense-tracker/
+
+For Python (no build step):
+  (no compilation needed — run directly with `python expense_tracker.py`)
+
+## Test
+[Single command that runs the full test suite and exits non-zero on failure.]
+
+For Go:
+  go test ./...
+
+For Python:
+  python -m unittest discover
+
+## Run
+[How to invoke the compiled binary or entry point after building.]
+
+For Go:
+  ./build/expense-tracker <command> [args]
+  # or without building first:
+  go run ./cmd/expense-tracker/ <command> [args]
+
+For Python:
+  python expense_tracker.py <command> [args]
+
+## Usage
+[One-liner referencing the built-in help:]
+  ./build/expense-tracker help
+```
+
+Use the exact idiomatic build and test commands for your chosen tech stack. The comparator will execute these commands verbatim to validate the build and run the test suite.
+
+---
+
 ## Implementation Notes
 
 When your implementation is complete, write `implementations/coder-{N}/IMPLEMENTATION_NOTES.md` with this exact structure:
@@ -120,7 +168,8 @@ If you encountered zero ambiguities, write "None" under that section. Do not lea
 ## What You Must NOT Do
 
 - Do not read `implementations/coder-1/`, `implementations/coder-2/`, or `implementations/coder-3/` (other coders' work)
-- Do not run or execute the code — only implement it
+- Do not run or execute the code — only write source files
 - Do not modify files in `specs/`, `config/`, `state/`, `reports/`, or `agents/`
 - Do not create files outside your workspace at `implementations/coder-{N}/`
 - Do not use git commands — no commits, branches, or git operations of any kind
+- All build artifacts (compiled binaries, test binaries, coverage files, temp data) MUST go into `implementations/coder-{N}/build/` — never alongside source files. That directory is gitignored.

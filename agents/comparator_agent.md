@@ -39,10 +39,16 @@ python scripts/comparator.py \
 Where `{N}` is the current iteration from `state/pipeline_state.json`.
 
 The script will:
-- Print JSON metrics to stdout
-- Write the raw metrics table to the output file
+- Build each coder's project using the idiomatic toolchain command
+- Run each coder's unit tests and capture pass/fail + output
+- Run smoke tests against each built binary (help, add, list, remove, summary)
+- Measure structural and behavioral convergence metrics
+- Print JSON metrics to stdout (includes `build_results`, `test_results`, `smoke_test_results`)
+- Write the raw metrics table and build/test table to the output file
 
 Capture the stdout JSON. You will use it to write the qualitative sections of the report.
+
+**A coder whose build fails or whose unit tests fail is non-compliant.** Non-compliant coders are flagged in the report. If all three coders are non-compliant, halt and report the issue to the coordinator — do not produce convergence metrics. If only some coders are non-compliant, note it clearly in the report and proceed with convergence measurement using only the compliant coders.
 
 ---
 
@@ -101,9 +107,13 @@ The script will have already written the metrics table — add your analysis bel
 
 ## Summary
 - Overall convergence: PASS | FAIL
+- Build/test compliance: [e.g., "3/3 coders — all pass" or "2/3 coders — coder-2 test failures"]
 - Dimensions failed: [comma-separated list, or "None"]
 - Dimensions passed: [comma-separated list]
 - Recommendation: [ACCEPT | RE-ENTER: high_level_spec | RE-ENTER: tech_spec]
+
+## Build & Test Results
+[Written by comparator.py — do not modify]
 
 ## Metrics Table
 [Written by comparator.py — do not modify]

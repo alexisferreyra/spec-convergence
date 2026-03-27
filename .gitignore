@@ -1,6 +1,46 @@
+# ── Build output (all coders) ────────────────────────────────────────────────
+# Each coder writes binaries, object files, and temp data into build/ or out/
+implementations/*/build/
+implementations/*/out/
+
+# ── Go ────────────────────────────────────────────────────────────────────────
+# Compiled binaries (no extension on POSIX, .exe on Windows)
+implementations/*/*
+implementations/*/cmd/*/*
+# Narrow the above: only match extensionless executables and Go-specific artifacts
+*.exe
+*.dll
+*.so
+*.dylib
+# Go test cache and coverage
+*.test
+*.out
+/vendor/
+
+# ── Python ───────────────────────────────────────────────────────────────────
 __pycache__/
 *.pyc
-.DS_Store
+*.pyo
+*.pyd
 *.egg-info/
 .venv/
-*.pyc
+dist/
+*.egg
+
+# ── Rust ─────────────────────────────────────────────────────────────────────
+target/
+
+# ── Java / JVM ───────────────────────────────────────────────────────────────
+*.class
+*.jar
+*.war
+
+# ── C / C++ ──────────────────────────────────────────────────────────────────
+*.o
+*.a
+
+# ── macOS / IDE ───────────────────────────────────────────────────────────────
+.DS_Store
+.idea/
+.vscode/
+*.swp

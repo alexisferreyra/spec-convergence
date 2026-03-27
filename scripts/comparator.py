@@ -95,12 +95,18 @@ def _build_go_binary(coder_dir: Path) -> Path | None:
     """
     Build the Go binary for a coder implementation.
     Returns the path to the built binary, or None on failure.
-    The binary is placed in coder_dir for easy cleanup.
+    The binary is placed in coder_dir/build/ to keep all artifacts within the
+    coder's workspace (gitignored) and away from source files.
     """
+    # Resolve to absolute path so the -o flag remains valid when cwd changes.
+    coder_dir = coder_dir.resolve()
     binary_name = "expense-tracker-bin"
     if platform.system() == "Windows":
         binary_name += ".exe"
-    binary_path = coder_dir / binary_name
+    # Place the binary in a dedicated build/ subdirectory within the coder workspace.
+    build_dir = coder_dir / "build"
+    build_dir.mkdir(exist_ok=True)
+    binary_path = build_dir / binary_name
 
     # Find the main package: prefer cmd/expense-tracker/, fall back to coder_dir root
     main_dirs = []
@@ -138,6 +144,184 @@ def _build_go_binary(coder_dir: Path) -> Path | None:
 
 # Cache for built Go binaries within a single comparator run.
 _go_binary_cache: dict[Path, Path | None] = {}
+
+
+# ---------------------------------------------------------------------------
+# Build and unit-test validation
+# ---------------------------------------------------------------------------
+
+def run_build(coder_dir: Path, language: str) -> dict:
+    """
+    Build the coder's project using the idiomatic toolchain for the language.
+    Returns a dict with keys: passed (bool), command (str), output (str).
+    Build artifacts are written to coder_dir/build/.
+    """
+    coder_dir = coder_dir.resolve()
+    build_dir = coder_dir / "build"
+    build_dir.mkdir(exist_ok=True)
+
+    if language == "go":
+        binary_name = "expense-tracker-bin"
+        if platform.system() == "Windows":
+            binary_name += ".exe"
+        binary_path = build_dir / binary_name
+
+        # Find the main package entry point
+        cmd_entry = coder_dir / "cmd" / "expense-tracker"
+        if (cmd_entry / "main.go").exists():
+            main_pkg = "./cmd/expense-tracker/"
+            cwd = coder_dir
+        elif (coder_dir / "main.go").exists():
+            main_pkg = "."
+            cwd = coder_dir
+        else:
+            # Search one level under cmd/
+            main_pkg = None
+            cmd_dir = coder_dir / "cmd"
+            if cmd_dir.is_dir():
+                for child in cmd_dir.iterdir():
+                    if child.is_dir() and (child / "main.go").exists():
+                        main_pkg = f"./cmd/{child.name}/"
+                        cwd = coder_dir
+                        break
+            if main_pkg is None:
+                return {"passed": False, "command": "go build", "output": "No main package found"}
+
+        command = f"go build -o build/{binary_name} {main_pkg}"
+        try:
+            result = subprocess.run(
+                ["go", "build", "-o", str(binary_path), main_pkg],
+                capture_output=True, text=True, cwd=str(cwd), timeout=120,
+            )
+            passed = result.returncode == 0 and binary_path.exists()
+            output = (result.stdout + result.stderr).strip()
+            return {"passed": passed, "command": command, "output": output or "(no output)"}
+        except subprocess.TimeoutExpired:
+            return {"passed": False, "command": command, "output": "Build timed out after 120s"}
+        except FileNotFoundError:
+            return {"passed": False, "command": command, "output": "go toolchain not found in PATH"}
+
+    elif language == "python":
+        # Python has no build step — just verify the entry point exists
+        entry = next(
+            (f for f in [coder_dir / "expense_tracker.py", coder_dir / "main.py"] if f.exists()),
+            None,
+        )
+        if entry:
+            return {"passed": True, "command": "(no build step for Python)", "output": f"Entry point: {entry.name}"}
+        return {"passed": False, "command": "(no build step for Python)", "output": "No Python entry point found"}
+
+    else:
+        return {"passed": False, "command": "(unknown language)", "output": f"Build not supported for language: {language}"}
+
+
+def run_unit_tests(coder_dir: Path, language: str) -> dict:
+    """
+    Run the project's unit test suite using the idiomatic test command for the language.
+    Returns a dict with keys: passed (bool), command (str), output (str), test_count (int).
+    """
+    coder_dir = coder_dir.resolve()
+
+    if language == "go":
+        command = "go test ./..."
+        try:
+            result = subprocess.run(
+                ["go", "test", "./..."],
+                capture_output=True, text=True, cwd=str(coder_dir), timeout=120,
+            )
+            passed = result.returncode == 0
+            output = (result.stdout + result.stderr).strip()
+            # Count test functions from output (lines starting with "--- PASS" or "--- FAIL")
+            test_count = output.count("--- PASS:") + output.count("--- FAIL:")
+            return {"passed": passed, "command": command, "output": output, "test_count": test_count}
+        except subprocess.TimeoutExpired:
+            return {"passed": False, "command": command, "output": "Tests timed out after 120s", "test_count": 0}
+        except FileNotFoundError:
+            return {"passed": False, "command": command, "output": "go toolchain not found in PATH", "test_count": 0}
+
+    elif language == "python":
+        command = "python -m unittest discover"
+        try:
+            result = subprocess.run(
+                [sys.executable, "-m", "unittest", "discover"],
+                capture_output=True, text=True, cwd=str(coder_dir), timeout=120,
+            )
+            passed = result.returncode == 0
+            output = (result.stdout + result.stderr).strip()
+            # Crude count from unittest summary line e.g. "Ran 15 tests"
+            m = re.search(r"Ran (\d+) test", output)
+            test_count = int(m.group(1)) if m else 0
+            return {"passed": passed, "command": command, "output": output, "test_count": test_count}
+        except subprocess.TimeoutExpired:
+            return {"passed": False, "command": command, "output": "Tests timed out after 120s", "test_count": 0}
+        except FileNotFoundError:
+            return {"passed": False, "command": command, "output": "python not found in PATH", "test_count": 0}
+
+    else:
+        return {"passed": False, "command": "(unknown language)", "output": f"Tests not supported for language: {language}", "test_count": 0}
+
+
+def run_smoke_tests(binary_path: Path) -> dict:
+    """
+    Run a minimal set of smoke tests against the built binary to confirm it executes correctly.
+    Returns a dict with keys: passed (bool), results (list of {cmd, exit_code, passed}).
+    The binary is invoked in an isolated temp HOME so it doesn't write to the real user home.
+    """
+    if binary_path is None or not binary_path.exists():
+        return {"passed": False, "results": [{"cmd": "(binary missing)", "exit_code": -1, "passed": False}]}
+
+    smoke_cases = [
+        # (args, expected_exit_code)
+        (["help"],      0),
+        (["--help"],    0),
+        ([],            0),
+        (["list"],      0),
+        (["summary"],   0),
+        (["unknown"],   1),
+    ]
+
+    results = []
+    with tempfile.TemporaryDirectory() as tmpdir:
+        env = os.environ.copy()
+        env["HOME"] = tmpdir
+        env["APPDATA"] = tmpdir
+        env["USERPROFILE"] = tmpdir
+
+        for args, expected_exit in smoke_cases:
+            cmd_str = str(binary_path.name) + (" " + " ".join(args) if args else "")
+            try:
+                r = subprocess.run(
+                    [str(binary_path)] + args,
+                    capture_output=True, text=True, env=env, timeout=10,
+                )
+                ok = r.returncode == expected_exit
+                results.append({"cmd": cmd_str, "exit_code": r.returncode, "expected": expected_exit, "passed": ok})
+            except subprocess.TimeoutExpired:
+                results.append({"cmd": cmd_str, "exit_code": -1, "expected": expected_exit, "passed": False, "error": "timeout"})
+            except Exception as e:
+                results.append({"cmd": cmd_str, "exit_code": -1, "expected": expected_exit, "passed": False, "error": str(e)})
+
+    overall = all(r["passed"] for r in results)
+    return {"passed": overall, "results": results}
+
+
+def build_test_table(build_results: dict, test_results: dict, smoke_results: dict) -> str:
+    """Render the build/test/smoke results as a Markdown table for the report."""
+    rows = []
+    for cid in sorted(build_results):
+        b = build_results[cid]
+        t = test_results[cid]
+        s = smoke_results[cid]
+        b_status = "✅" if b["passed"] else "❌"
+        t_status = f"✅ ({t['test_count']} tests)" if t["passed"] else f"❌ ({t['test_count']} tests)"
+        s_status = "✅" if s["passed"] else "❌"
+        rows.append(f"| {cid} | {b_status} `{b['command']}` | {t_status} | {s_status} |")
+
+    header = (
+        "| Coder | Build | Unit Tests | Smoke Tests |\n"
+        "|-------|-------|------------|-------------|"
+    )
+    return header + "\n" + "\n".join(rows)
 
 
 def get_invoke_command(coder_dir: Path, language: str) -> list | None:
@@ -906,6 +1090,18 @@ def write_report(iteration: int, coder_metrics: dict, thresholds: dict, output_p
 
     failed_dims = [k for k, v in results.items() if not v.get("passed", True)]
 
+    # Collect build/test/smoke results for the report
+    build_res = coder_metrics.get("_build_results", {})
+    test_res = coder_metrics.get("_test_results", {})
+    smoke_res = coder_metrics.get("_smoke_results", {})
+    compliant = coder_metrics.get("_compliant_coders", [])
+    build_test_table_md = build_test_table(build_res, test_res, smoke_res) if build_res else "(not available)"
+    compliance_summary = f"{len(compliant)}/3 coders — " + (
+        "all pass" if len(compliant) == 3
+        else ("none pass" if len(compliant) == 0
+              else f"{', '.join(compliant)} pass; {', '.join(c for c in ['coder-1','coder-2','coder-3'] if c not in compliant)} non-compliant")
+    )
+
     # Collect sandbox method info for the report
     sandbox_info = coder_metrics.get("_sandbox_methods", {})
     sandbox_lines = "\n".join(
@@ -917,8 +1113,13 @@ Generated: {datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")}
 
 ## Summary
 - Overall convergence: {"PASS ✅" if overall_pass else "FAIL ❌"}
+- Build/test compliance: {compliance_summary}
 - Dimensions failed: {", ".join(failed_dims) if failed_dims else "None"}
 - Dimensions passed: {", ".join(k for k in results if results[k].get("passed", True))}
+
+## Build & Test Results
+
+{build_test_table_md}
 
 ## UI Text Measurement Method
 {sandbox_lines if sandbox_lines else "  (no sandbox info available)"}
@@ -980,6 +1181,39 @@ def main():
         file=sys.stderr,
     )
 
+    # --- Build, test, and smoke-test each coder ---
+    build_results = {}
+    test_results = {}
+    smoke_results = {}
+
+    for cid, coder_dir in coder_dirs.items():
+        lang = lang_info[cid]["language"]
+        print(f"[comparator] Building {cid} ({lang})...", file=sys.stderr)
+        build_results[cid] = run_build(coder_dir, lang)
+        if build_results[cid]["passed"]:
+            print(f"[comparator] Running unit tests for {cid}...", file=sys.stderr)
+            test_results[cid] = run_unit_tests(coder_dir, lang)
+            # Smoke test using the binary produced by run_build
+            binary_name = "expense-tracker-bin" + (".exe" if platform.system() == "Windows" else "")
+            binary_path = coder_dir.resolve() / "build" / binary_name
+            print(f"[comparator] Running smoke tests for {cid}...", file=sys.stderr)
+            smoke_results[cid] = run_smoke_tests(binary_path)
+        else:
+            print(f"[comparator] Build FAILED for {cid} — skipping tests and smoke tests", file=sys.stderr)
+            test_results[cid] = {"passed": False, "command": "skipped (build failed)", "output": "", "test_count": 0}
+            smoke_results[cid] = {"passed": False, "results": [{"cmd": "skipped (build failed)", "exit_code": -1, "passed": False}]}
+
+    compliant_coders = [cid for cid in coder_dirs if build_results[cid]["passed"] and test_results[cid]["passed"]]
+    print(
+        f"[comparator] Compliance: {len(compliant_coders)}/3 coders passed build+tests "
+        f"({', '.join(compliant_coders) or 'none'})",
+        file=sys.stderr,
+    )
+
+    if len(compliant_coders) == 0:
+        print(json.dumps({"error": "All three coders failed to build or pass unit tests. Cannot measure convergence."}))
+        sys.exit(1)
+
     # Collect metrics per coder
     coder_metrics = {}
     api_surfaces = {}
@@ -1034,6 +1268,12 @@ def main():
     )
     coder_metrics["_ui_text_similarity"] = ui_text_similarity
 
+    # Attach build/test results to coder_metrics so write_report can include them
+    coder_metrics["_build_results"] = build_results
+    coder_metrics["_test_results"] = test_results
+    coder_metrics["_smoke_results"] = smoke_results
+    coder_metrics["_compliant_coders"] = compliant_coders
+
     # Write report and get results
     results = write_report(args.iteration, coder_metrics, config, args.output)
 
@@ -1041,6 +1281,22 @@ def main():
     output = {
         "iteration": args.iteration,
         "language_info": lang_info,
+        "build_results": {
+            cid: {"passed": r["passed"], "command": r["command"], "output": r["output"][:500]}
+            for cid, r in build_results.items()
+        },
+        "test_results": {
+            cid: {"passed": r["passed"], "command": r["command"], "test_count": r["test_count"],
+                  "output": r["output"][:1000]}
+            for cid, r in test_results.items()
+        },
+        "smoke_results": {
+            cid: {"passed": r["passed"],
+                  "results": [{"cmd": s["cmd"], "exit_code": s["exit_code"], "passed": s["passed"]}
+                               for s in r["results"]]}
+            for cid, r in smoke_results.items()
+        },
+        "compliant_coders": compliant_coders,
         "metrics": {k: v for k, v in coder_metrics.items() if not k.startswith("_")},
         "api_surface_similarity": api_similarity,
         "ui_text_similarity": ui_text_similarity,
