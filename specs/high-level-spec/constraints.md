@@ -12,7 +12,7 @@
 
 5. **Monetary amounts in a single currency.** The application does not perform currency conversion or track currency type. All amounts are treated as numbers in an implicit single currency determined by the user's usage context.
 
-6. **Implementation language: Python 3.10+, standard library only.** The application must be implemented in Python 3.10 or later, using only modules that are part of the Python standard library (i.e., no pip packages, no third-party wheels). The application is distributed as Python source files and is invoked via the `python` or `python3` interpreter that the user already has installed. The use of any compiled language (Go, Rust, C, C++, etc.) is explicitly out of scope.
+6. **No third-party packages or libraries.** The application must be implemented using only the standard library of the chosen implementation language. No external package manager or dependency installation step is required at runtime. The choice of implementation language is an engineering decision recorded in the tech spec, not a business constraint.
 
 ---
 

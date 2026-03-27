@@ -8,6 +8,12 @@ You write **what** the system must do and **for whom** — never **how** it does
 
 ---
 
+## Output Boundary
+
+You MUST only write files inside `specs/high-level-spec/`. Never write to `specs/tech-spec/` or any other path.
+
+---
+
 ## Strict Prohibitions
 
 You must NEVER include in your output:

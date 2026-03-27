@@ -66,7 +66,7 @@ Execute these in order. After each stage, update `state/pipeline_state.json`.
 3. Check if a feedback document exists: `specs/feedback_techspec_{N}.md`
 4. Invoke the Agent tool:
    - **Prompt**: Full content of `agents/tech_spec_agent.md` PLUS the full content of all `specs/high-level-spec/` files PLUS feedback doc content (if exists)
-5. The agent writes `specs/tech-spec/` (multiple files: `index.md`, `components.md`, `data-structures.md`, `algorithms.md`, `api-surface.md`, `cross-cutting.md`) and optionally `specs/tech-stack.md`
+5. The agent writes `specs/tech-spec/` (multiple files: `index.md`, `components.md`, `data-structures.md`, `algorithms.md`, `api-surface.md`, `cross-cutting.md`) and optionally `specs/tech-spec/tech-stack.md`
 6. Update state: append `"tech_spec"` (or `"tech_spec_N"`) to `stages_completed`, set `stage: "coding_pending"`
 
 → Proceed to Stage 3.
@@ -134,7 +134,7 @@ For each coder ID in [1, 2, 3]:
      #### cross-cutting.md
      [full content of specs/tech-spec/cross-cutting.md]
 
-     [if specs/tech-stack.md exists: full content]
+     [if specs/tech-spec/tech-stack.md exists: full content]
      ```
 4. Update coder status in state to `"complete"` when done
 
@@ -247,7 +247,7 @@ Do not dump raw file contents to the user. Summarize.
 | `specs/tech-spec/algorithms.md` | Pseudocode for all non-trivial algorithms |
 | `specs/tech-spec/api-surface.md` | All interface definitions |
 | `specs/tech-spec/cross-cutting.md` | State, error handling, observability, security, scalability |
-| `specs/tech-stack.md` | Optional: tech stack advisory (prefixed with ADVISORY:) |
+| `specs/tech-spec/tech-stack.md` | Optional: language/stack guidelines written by the Tech Spec Agent (prefixed with MANDATORY: or ADVISORY:) |
 | `specs/feedback_highlevel_{N}.md` | Input to High-Level Spec Agent on re-run |
 | `specs/feedback_techspec_{N}.md` | Input to Tech Spec Agent on re-run |
 | `implementations/coder-{N}/` | Each coder's exclusive working folder |

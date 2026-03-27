@@ -1,6 +1,6 @@
 # Technical Specification: Personal Expense Tracker CLI
-Version: 7
-Last Updated: 2026-03-24
+Version: 8
+Last Updated: 2026-03-25
 Based on: High-Level Spec Version 1
 
 ## 1. Architecture Summary
@@ -63,6 +63,14 @@ Detail is organized across these files — read them as needed during implementa
 ---
 
 ## Changelog
+
+### Version 8 (2026-03-25)
+Language migration from Python to Go. All language-specific content removed from the tech spec files and moved to `specs/tech-stack.md` (MANDATORY Go guide). Changes per file:
+1. **components.md** — Replaced "Python Package Layout" with language-agnostic "Implementation Layout" section (exact Go layout in `tech-stack.md`).
+2. **algorithms.md** — Replaced Python `decimal.Decimal` note with language-agnostic amount representation note; replaced Python function signatures with abstract pseudocode signatures.
+3. **api-surface.md** — Replaced Python naming rules with language-agnostic mandatory names (`ParseArgv`, `Route`, `NextID`, `FormatExpenseList`, etc.); removed Python syntax from interface definitions; updated Assembly constraint to be language-agnostic.
+4. **cross-cutting.md** — Replaced Python `unittest` testing section with language-agnostic test framework guidance; replaced Python-specific error type implementation with abstract definition; updated Documentation Standards to remove Python docstring vocabulary rules (Go-specific rules in `tech-stack.md`).
+5. **tech-stack.md** — Created MANDATORY Go implementation guide with: exact package layout, standard library packages, `int64` cents amount representation, mandatory struct/type names, function name mapping table, CLI entry point pattern, test file names and mandatory test function names, Go comment conventions.
 
 ### Version 7 (2026-03-24)
 Applied four clarifications from `specs/feedback_techspec_6.md` to resolve `ui_text_similarity_pct` divergence:

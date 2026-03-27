@@ -58,14 +58,16 @@ The comparator script measures these dimensions:
 **Behavioral (similarity — higher is better):**
 - `api_surface_similarity_pct` — public API Jaccard similarity. Extracted deterministically:
   - **Python**: AST-based, module-level `def`/`class` not starting with `_`, plus non-underscore methods in public classes
-  - **Typed languages** (Go, Rust, Java, C#): visibility keywords (`pub fn`, `public`, exported capitalized names)
-- `cyclomatic_complexity_divergence_pct` — mean cyclomatic complexity divergence (via lizard if available)
+  - **Go**: AST-based via `scripts/go_metrics.go` (`go/ast` parser) — all exported identifiers (functions and types with uppercase first letter). Falls back to regex if `go` is not available.
+  - **Other typed languages** (Rust, Java, C#): visibility keywords (`pub fn`, `public`, exported capitalized names)
+- `cyclomatic_complexity_divergence_pct` — mean cyclomatic complexity divergence. For Go: computed by `go_metrics.go` using `go/ast` branch counting (if, for/range, switch cases, select cases, &&/|| operators). Falls back to `lizard` if available.
 
 **Interface (similarity — higher is better):**
 - `ui_text_similarity_pct` — user-facing CLI string Jaccard similarity. Extracted deterministically:
-  - **Python**: AST-based extraction of string literals matching CLI message patterns (`Error:`, `Usage:`, success messages, empty-state messages)
+  - **Python**: AST-based extraction of string literals matching CLI message patterns
+  - **Go**: sandbox execution — the Go binary is built once with `go build`, then all canonical test commands are run against it in an isolated temp directory. Output lines (stdout + stderr) are captured, normalized, and compared via Jaccard. Falls back to regex-based static extraction if build fails.
   - **Other languages**: regex-based string literal extraction with same filters
-  - Strings are normalized before comparison (lowercase, numbers replaced with `{N}`)
+  - Strings are normalized before comparison (dates → `{DATE}`, numbers → `{N}`, whitespace collapsed)
 
 **Removed metrics (no longer tracked):**
 - ~~`file_count_divergence_pct`~~ — removed; LOC captures this information more reliably

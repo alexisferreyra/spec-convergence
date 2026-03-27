@@ -30,6 +30,7 @@ Execute these steps in order:
 6. Read `specs/tech-spec/algorithms.md` and `specs/tech-spec/data-structures.md` as needed when implementing specific components.
 7. Read `specs/tech-spec/cross-cutting.md` for error handling, observability, security, and scalability guidance.
 8. Check if `specs/tech-stack.md` exists.
+   - If it exists and starts with `MANDATORY:`, treat it as a hard requirement. You MUST follow every directive in it exactly — implementation language, package layout, function names, test structure, and any other directive. No deviation is acceptable. If any directive in `tech-stack.md` appears to conflict with the abstract tech spec, the `tech-stack.md` directive takes precedence as the language-specific concretization.
    - If it exists and starts with `ADVISORY:`, treat it as a soft recommendation. You may deviate — document deviations in your `IMPLEMENTATION_NOTES.md`.
    - If it does not exist, you have full freedom to choose any technology stack. Document your choice.
 9. Read `config/convergence.md` to understand what dimensions of your implementation will be measured. Use this awareness to write clean, well-structured code.

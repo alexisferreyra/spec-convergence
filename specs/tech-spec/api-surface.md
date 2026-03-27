@@ -17,7 +17,7 @@ expense-tracker add <description> <amount>
 | description   | Quoted string     | Yes      | Free-text label for the expense. Must not be empty.  |
 | amount        | Decimal number    | Yes      | Monetary amount. Must be > 0.00. Max 2 decimal places.|
 
-**Argument parsing rule:** The `<description>` argument is a single positional argv token. Users must quote multi-word descriptions at the shell level (e.g., `expense-tracker add "Morning coffee" 4.50`). The parser receives `description` as one string token and `amount` as a separate string token. Do not implement a last-token heuristic that splits multiple argv tokens into description + amount — this is explicitly prohibited.
+**Argument parsing rule:** The `<description>` argument is a single positional argv token. Users must quote multi-word descriptions at the shell level (e.g., `expense-tracker add "Morning coffee" 4.50`). The parser receives `description` as one string token (`os.Args[2]`) and `amount` as a separate string token (`os.Args[3]`). Do not implement a last-token heuristic that splits multiple argv tokens into description + amount — this is explicitly prohibited.
 
 Success output (to stdout):
 ```
@@ -105,7 +105,7 @@ Error outputs (to stderr):
 - ID not found: `Error: no expense with ID {id} found.`
 - Non-integer or non-positive ID: `Error: ID must be a positive integer.`
 
-**Assembly constraint for ID-not-found error message:** The error message for a missing ID MUST be assembled as a single expression. The partial form `"No expense with ID"` MUST NOT appear as a separate string literal, docstring text, intermediate variable, or string concatenation operand anywhere in the codebase. The complete message including the ID value and trailing period MUST be produced in one step, not by concatenating parts.
+**Assembly constraint for ID-not-found error message:** The error message for a missing ID MUST be assembled as a single `fmt.Sprintf` expression. The partial string literal `"no expense with ID"` MUST NOT appear as a separate constant, variable, or string concatenation operand anywhere in the codebase. The complete message including the ID value and trailing period MUST be produced in one step: `fmt.Sprintf("no expense with ID %d found.", id)`.
 
 **Mandatory Message Constant — `remove` command:** The following string constant MUST be used verbatim (see also the Mandatory Message Constants block in the `add` command). Coders MUST copy it exactly, including the trailing period. The `Error: ` prefix is applied by `format_error` at output time and is NOT part of this constant:
 
@@ -209,22 +209,15 @@ Exit code: 1.
 
 ```pseudocode
 interface ArgumentParserInterface {
-  parse_argv(argv: List<String>) -> Result<ParsedCommand, ParseError>
+  ParseArgv(args: List<String>) -> Result<ParsedCommand, ParseError>
   // Parses the raw argument list into a DS-003 ParsedCommand.
-  // argv is the argument list WITHOUT the script name (equivalent to sys.argv[1:]).
+  // args is the argument list WITHOUT the program name (equivalent to argv[1:]).
   // Returns ParseError if the input is malformed or missing required arguments.
-  // Never raises an unhandled exception.
-
-  usage(command_name: Optional<String>) -> String
-  // Returns a usage string for the named command, or the full help text if command_name is absent.
+  // Never raises an unhandled exception or panic.
 }
 ```
 
-**Mandatory naming rule:** The public function implementing this interface MUST be named `parse_argv`. Its signature is:
-```
-parse_argv(argv: List<String>) -> ParsedCommand
-```
-`argv` is the argument list WITHOUT the script name (equivalent to `sys.argv[1:]`). The CLI Entry Point calls this as `parse_argv(sys.argv[1:])`. Any other name (`parse_args`, `parse`, `parse_command`, etc.) is not acceptable.
+**Mandatory naming rule:** The public function implementing this interface MUST be named `ParseArgv`. Any other name (`ParseArgs`, `Parse`, `ParseCommand`, etc.) is not acceptable. See `specs/tech-stack.md` for the exact language-specific signature.
 
 ---
 
@@ -232,13 +225,13 @@ parse_argv(argv: List<String>) -> ParsedCommand
 
 ```pseudocode
 interface CommandRouterInterface {
-  route(command: ParsedCommand) -> Result<Void, AppError>
-  // Selects the appropriate handler for command.command_name and invokes it.
+  Route(cmd: ParsedCommand, store: Storage) -> Result<Void, AppError>
+  // Selects the appropriate handler for cmd.CommandName and invokes it.
   // Returns AppError if routing fails for any reason.
 }
 ```
 
-**Mandatory naming rule:** The public function in `router.py` MUST be named `route`. The name `dispatch` is not permitted.
+**Mandatory naming rule:** The public function implementing this interface MUST be named `Route`. The name `Dispatch` is not permitted.
 
 ---
 
@@ -246,12 +239,14 @@ interface CommandRouterInterface {
 
 ```pseudocode
 interface AddHandlerInterface {
-  execute(description: NonEmptyString, amount: FixedDecimal(2)) -> Result<Void, AppError>
+  AddExpense(description: NonEmptyString, amount: FixedDecimal(2), store: Storage) -> Result<Void, AppError>
   // Validates, assigns ID, records date, appends to list, persists, then formats output.
   // On success: writes confirmation to stdout.
   // On error: writes error message to stderr and returns AppError.
 }
 ```
+
+**Mandatory naming rule:** The public function implementing this interface MUST be named `AddExpense`.
 
 ---
 
@@ -259,12 +254,14 @@ interface AddHandlerInterface {
 
 ```pseudocode
 interface RemoveHandlerInterface {
-  execute(id: PositiveInteger) -> Result<Void, AppError>
+  RemoveExpense(id: PositiveInteger, store: Storage) -> Result<Void, AppError>
   // Finds the record by ID, removes it, persists, then formats output.
   // On success: writes confirmation to stdout.
   // On error: writes error message to stderr and returns AppError.
 }
 ```
+
+**Mandatory naming rule:** The public function implementing this interface MUST be named `RemoveExpense`.
 
 ---
 
@@ -272,12 +269,14 @@ interface RemoveHandlerInterface {
 
 ```pseudocode
 interface ListHandlerInterface {
-  execute() -> Result<Void, AppError>
+  ListExpenses(store: Storage) -> Result<Void, AppError>
   // Loads all records, formats them as a table, writes to stdout.
   // On empty list: writes "No expenses recorded." to stdout.
   // On storage error: writes error to stderr and returns AppError.
 }
 ```
+
+**Mandatory naming rule:** The public function implementing this interface MUST be named `ListExpenses`.
 
 ---
 
@@ -285,12 +284,14 @@ interface ListHandlerInterface {
 
 ```pseudocode
 interface SummaryHandlerInterface {
-  execute() -> Result<Void, AppError>
+  SummarizeExpenses(store: Storage) -> Result<Void, AppError>
   // Loads all records, computes monthly summary (ALG-003), formats output, writes to stdout.
   // On empty list: writes "No expense data to summarize." to stdout.
   // On storage error: writes error to stderr and returns AppError.
 }
 ```
+
+**Mandatory naming rule:** The public function implementing this interface MUST be named `SummarizeExpenses`.
 
 ---
 
@@ -298,13 +299,13 @@ interface SummaryHandlerInterface {
 
 ```pseudocode
 interface StorageLayerInterface {
-  load() -> Result<(List<ExpenseRecord>, PositiveInteger), StorageError>
+  Load() -> Result<(List<ExpenseRecord>, PositiveInteger), StorageError>
   // Reads and deserializes all expense records and the last_id value from the storage file.
   // Returns (empty list, 0) if the storage file does not exist yet.
-  // The second element of the return tuple is the last_id (highest ID ever assigned, or 0 if no expense was ever added).
+  // The second element of the return tuple is last_id (highest ID ever assigned, or 0).
   // Returns StorageError if the file exists but cannot be read or parsed.
 
-  save(records: List<ExpenseRecord>, last_id: PositiveInteger) -> Result<Void, StorageError>
+  Save(records: List<ExpenseRecord>, last_id: PositiveInteger) -> Result<Void, StorageError>
   // Serializes and atomically writes the complete expense list AND the last_id value to the storage file.
   // Uses ALG-004 (atomic write via temp-file-then-rename).
   // Creates the storage directory if it does not exist.
@@ -313,7 +314,7 @@ interface StorageLayerInterface {
 }
 ```
 
-**Mandatory StorageError Message Strings — JSON Validation Failures:** When `load()` encounters a file that exists but fails JSON structure or field validation, it MUST return a `StorageError` whose `message` field uses the following single template for ALL validation failure cases (invalid top-level structure, missing fields, invalid field values, invalid record fields):
+**Mandatory StorageError Message Strings — JSON Validation Failures:** When `Load()` encounters a file that exists but fails JSON structure or field validation, it MUST return a `StorageError` whose message uses the following single template for ALL validation failure cases (invalid top-level structure, missing fields, invalid field values, invalid record fields):
 
 ```
 "storage file contains invalid data: {detail}"
@@ -330,7 +331,7 @@ Where `{detail}` is a short description of the specific failure. Examples of con
 
 All JSON validation failures MUST use the single `"storage file contains invalid data: {detail}"` template.
 
-The `Error: ` prefix is applied by `format_error` at output time and is NOT part of these string constants. The `load()` and `save()` interface signatures are unchanged. The behavior that a syntactically invalid file is a read error (not silently empty) is unchanged.
+The `Error: ` prefix is applied by `FormatError` at output time and is NOT part of these string constants. The `Load()` and `Save()` interface signatures are unchanged. The behavior that a syntactically invalid file is a read error (not silently empty) is unchanged.
 
 ---
 
@@ -338,55 +339,55 @@ The `Error: ` prefix is applied by `format_error` at output time and is NOT part
 
 ```pseudocode
 interface IDGeneratorInterface {
-  next_id(existing_records: List<ExpenseRecord>, last_id: PositiveInteger) -> PositiveInteger
+  NextID(existingRecords: List<ExpenseRecord>, lastID: PositiveInteger) -> PositiveInteger
   // Returns the next unique monotonically increasing integer ID (see ALG-001).
-  // existing_records: the current in-memory expense list (may be empty).
-  // last_id: the highest ID ever assigned, loaded from the storage file (DS-005); pass 0 if no ID has ever been assigned.
-  // Always returns a valid result; never raises an error.
+  // existingRecords: the current in-memory expense list (may be empty).
+  // lastID: the highest ID ever assigned, loaded from the storage file (DS-005); pass 0 if no ID has ever been assigned.
+  // Always returns a valid result; never returns an error.
 }
 ```
 
-**Mandatory naming rule:** The public wrapper function in `id_generator.py` that delegates to `generate_next_id` MUST be named `next_id`. The name `get_next_id` is not permitted. Signature: `def next_id(records: List[ExpenseRecord], last_id: int) -> int`.
+**Mandatory naming rule:** The public function implementing this interface MUST be named `NextID`. The names `GetNextID`, `GenerateID`, and any other variant are not permitted.
 
 ---
 
 ## Interface: DisplayFormatterInterface (Internal — Handlers to Display Formatter)
 
-The `DisplayFormatterInterface` MUST expose exactly these six functions with exactly these names and signatures — no more, no fewer:
+The Display Formatter module MUST expose EXACTLY these six public functions with exactly these names — no more, no fewer:
 
 ```pseudocode
 interface DisplayFormatterInterface {
-  format_expense_list(records: List<ExpenseRecord>) -> String
+  FormatExpenseList(records: List<ExpenseRecord>) -> String
   // Returns a column-aligned table of all records as a String.
   // Header row: "ID  Date  Description  Amount"
   // Amounts formatted to exactly two decimal places.
 
-  format_monthly_summary(summaries: List<MonthlySummaryRecord>) -> String
+  FormatMonthlySummary(summaries: List<MonthlySummaryRecord>) -> String
   // Returns a column-aligned table of monthly summaries as a String.
   // Header row: "Month  Year  Total"
   // Totals formatted to exactly two decimal places.
 
-  format_add_success(expense_id: PositiveInteger) -> String
+  FormatAddSuccess(expenseID: PositiveInteger) -> String
   // Returns a success confirmation string for a newly added expense.
 
-  format_remove_success(expense_id: PositiveInteger) -> String
+  FormatRemoveSuccess(expenseID: PositiveInteger) -> String
   // Returns a success confirmation string for a removed expense.
 
-  format_error(message: String) -> String
+  FormatError(message: String) -> String
   // Returns a formatted error string prefixed with "Error: ".
 
-  format_empty(message: String) -> String
+  FormatEmpty(message: String) -> String
   // Returns the given message string (used for empty-list messages).
 }
 ```
 
 **Mandatory rules for ALL formatter functions:**
-- ALL formatter functions MUST return a `String`. No formatter function may return `Void` or `None`.
-- Formatter functions MUST NOT write to stdout, stderr, or call any I/O function (such as `print()`). Formatting is a pure string-transformation operation.
+- ALL formatter functions MUST return a `String`. No formatter function may return `Void` or perform I/O.
+- Formatter functions MUST NOT write to stdout, stderr, or call any I/O function. Formatting is a pure string-transformation operation.
 - The CLI Entry Point is responsible for all terminal I/O: it calls the appropriate formatter function and writes the returned string to stdout (success/data) or stderr (errors).
 - Any formatter implementation that performs I/O directly is non-conformant.
 
-**Public API constraint:** The formatter module MUST expose EXACTLY these six public functions and no others: `format_expense_list`, `format_monthly_summary`, `format_add_success`, `format_remove_success`, `format_error`, `format_empty`. Additional public functions (e.g., `format_help`) are NOT permitted. The help text string MUST be defined as a module-level constant or inlined directly in `router.py` (the dispatch function), NOT as a named public function in `formatter.py`. No other public function may be added to `formatter.py` under any circumstance.
+**Public API constraint:** The formatter module MUST expose EXACTLY these six public functions and no others. Additional public functions (e.g., `FormatHelp`) are NOT permitted. The help text string MUST be defined as a module-level constant or inlined directly in the router module, NOT as a named public function in the formatter module. No other public function may be added to the formatter module under any circumstance.
 
 ---
 

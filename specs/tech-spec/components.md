@@ -154,27 +154,13 @@
 
 ---
 
-## Python Package Layout
+## Implementation Layout
 
-The following directory structure is mandatory for Python implementations. Component responsibilities, interfaces, and algorithm specifications are unchanged — this section maps those abstract components to concrete module files.
+The following abstract layout MUST be respected. Language-specific file names and directory structure are defined in `specs/tech-stack.md`; this section defines the required component-to-module mapping.
 
-```
-expense_tracker/          # Python package directory
-  __init__.py             # package marker, no exports
-  models.py               # DS-001 ExpenseRecord, DS-002 MonthlySummaryRecord, DS-003 ParsedCommand, DS-004 StorageConfig; error types ParseError, StorageError, AppError
-  storage.py              # Storage Layer component (StorageLayerInterface implementation)
-  id_generator.py         # ID Generator component (IDGeneratorInterface implementation)
-  parser.py               # Argument Parser component (ArgumentParserInterface implementation)
-  router.py               # Command Router component (CommandRouterInterface implementation)
-  handlers.py             # Add, Remove, List, Summary handlers (all four in one file)
-  formatter.py            # Display Formatter component (DisplayFormatterInterface implementation)
-  algorithms.py           # ALG-001, ALG-002, ALG-003 implementations as module-level functions
-expense_tracker.py        # CLI Entry Point — top-level script
-tests/                    # Test directory (flat, one file per component)
-```
-
-The application is invoked as `python expense_tracker.py <command> [args]`. The package name is `expense_tracker` (underscore).
-
-**Workspace cleanliness:** Before writing any implementation files, remove all files in your workspace that are not Python source files. This includes: `.go` files, `Makefile`, `go.mod`, `go.sum`, and directories named `cmd/`, `internal/`, or `integration/`. Do not preserve files from any previous iteration. Your workspace must contain only Python files when you submit.
-
-**This module list is exhaustive. You MUST NOT add extra modules, entry points, or packaging files beyond what is listed above. Prohibited additions include: `__main__.py`, `cli.py`, `setup.py`, `setup.cfg`, `pyproject.toml`, `data_structures.py`, `argument_parser.py`, and any second entry-point file. The only permitted top-level Python file is `expense_tracker.py`. Any code beyond the mandated 9 modules (`__init__.py` + 8 component modules) must be incorporated into the appropriate existing module.**
+- **One module per component.** Each component listed above maps to exactly one source file or package. No component may be split across multiple files; no file may contain more than one component's logic.
+- **Models/data structures module.** All data structure definitions (DS-001 through DS-005) and error types live in a single dedicated models module. No other module defines these types.
+- **Entry point module.** The CLI Entry Point is a separate, top-level module distinct from all other component modules. It imports and delegates to the Argument Parser, Command Router, and Display Formatter — it contains no business logic.
+- **Algorithms module.** ALG-001, ALG-002, and ALG-003 are implemented in a dedicated algorithms module. They are pure functions with no I/O or state.
+- **Test modules.** Tests live in a separate tests directory or alongside their subject module following the language's testing conventions (see `specs/tech-stack.md`). Test code MUST NOT be co-mingled with production code.
+- **Workspace cleanliness.** Before writing any implementation files, remove all files in your workspace that belong to a previous iteration. Do not preserve files from prior implementations. Your workspace must contain only files belonging to the current implementation when you submit.

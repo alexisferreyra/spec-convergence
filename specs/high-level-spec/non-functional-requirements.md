@@ -13,7 +13,7 @@
 ### NFR-002: Standalone Operation
 - Category: Dependency
 - Requirement: The application must execute without requiring the user to install any external package, library, runtime, or tool beyond what is delivered as part of the application itself.
-- Measurable Target: The application is a Python 3 script; the user is expected to have Python 3.10+ installed. No additional packages beyond the Python standard library are required.
+- Measurable Target: The application requires only its language runtime (or is fully self-contained if compiled). No additional packages, libraries, or installation steps beyond the base runtime are required to run the application.
 - Rationale: The portability and ease-of-use goals require that the application not impose setup burdens on the user.
 
 ---

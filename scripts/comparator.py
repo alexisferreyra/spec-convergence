@@ -18,6 +18,7 @@ import argparse
 import ast
 import json
 import os
+import platform
 import re
 import statistics
 import subprocess
@@ -58,16 +59,18 @@ def detect_language(coder_dir: Path) -> str:
     Checks for entry points and file extensions in priority order.
     Add new language support here incrementally as needed.
     """
+    # Go: check for go.mod (canonical marker for Go modules)
+    if (coder_dir / "go.mod").exists():
+        return "go"
+    go_count = sum(1 for _ in coder_dir.rglob("*.go"))
+    if go_count > 0:
+        return "go"
     # Python: check for canonical entry point first
     if (coder_dir / "expense_tracker.py").exists():
         return "python"
     py_count = sum(1 for _ in coder_dir.rglob("*.py"))
     if py_count > 0:
         return "python"
-    # Go: check for .go files
-    go_count = sum(1 for _ in coder_dir.rglob("*.go"))
-    if go_count > 0:
-        return "go"  # not yet fully supported; sandbox will fall back to static
     # Rust
     rs_count = sum(1 for _ in coder_dir.rglob("*.rs"))
     if rs_count > 0:
@@ -75,11 +78,73 @@ def detect_language(coder_dir: Path) -> str:
     return "unknown"
 
 
+def _go_available() -> bool:
+    """Return True if the 'go' binary is available in PATH."""
+    try:
+        result = subprocess.run(
+            ["go", "version"],
+            capture_output=True,
+            timeout=10,
+        )
+        return result.returncode == 0
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        return False
+
+
+def _build_go_binary(coder_dir: Path) -> Path | None:
+    """
+    Build the Go binary for a coder implementation.
+    Returns the path to the built binary, or None on failure.
+    The binary is placed in coder_dir for easy cleanup.
+    """
+    binary_name = "expense-tracker-bin"
+    if platform.system() == "Windows":
+        binary_name += ".exe"
+    binary_path = coder_dir / binary_name
+
+    # Find the main package: prefer cmd/expense-tracker/, fall back to coder_dir root
+    main_dirs = []
+    cmd_entry = coder_dir / "cmd" / "expense-tracker"
+    if (cmd_entry / "main.go").exists():
+        main_dirs.append(cmd_entry)
+    if (coder_dir / "main.go").exists():
+        main_dirs.append(coder_dir)
+    # Also search one level under cmd/
+    cmd_dir = coder_dir / "cmd"
+    if cmd_dir.is_dir():
+        for child in cmd_dir.iterdir():
+            if child.is_dir() and (child / "main.go").exists() and child not in main_dirs:
+                main_dirs.append(child)
+
+    if not main_dirs:
+        return None
+
+    for main_dir in main_dirs:
+        try:
+            result = subprocess.run(
+                ["go", "build", "-o", str(binary_path), "."],
+                capture_output=True,
+                text=True,
+                cwd=str(main_dir),
+                timeout=120,
+            )
+            if result.returncode == 0 and binary_path.exists():
+                return binary_path
+        except (subprocess.TimeoutExpired, FileNotFoundError):
+            continue
+
+    return None
+
+
+# Cache for built Go binaries within a single comparator run.
+_go_binary_cache: dict[Path, Path | None] = {}
+
+
 def get_invoke_command(coder_dir: Path, language: str) -> list | None:
     """
     Return the subprocess command list to invoke the CLI entry point.
-    Returns None if the language is not yet supported for sandbox execution.
-    Add new language support here incrementally as needed.
+    Returns None if the language is not yet supported or cannot be built.
+    For Go, checks go availability but defers actual build to sandbox execution.
     """
     if language == "python":
         entry = coder_dir / "expense_tracker.py"
@@ -91,8 +156,66 @@ def get_invoke_command(coder_dir: Path, language: str) -> list | None:
         for candidate in ["main.py", "app.py", "cli.py"]:
             if (coder_dir / candidate).exists():
                 return [sys.executable, candidate]
-    # Other languages (go, rust, etc.) not yet supported for sandbox execution.
-    # Add support here when implementations in those languages appear.
+
+    if language == "go":
+        # Check Go availability without building yet.
+        # The actual binary path is determined on first sandbox invocation.
+        if _go_available():
+            return ["__go_build__"]  # sentinel; resolved on first use
+        return None
+
+    # Rust and other languages not yet supported for sandbox execution.
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Go AST metrics via go_metrics.go
+# ---------------------------------------------------------------------------
+
+def _go_metrics_script() -> Path | None:
+    """Return the path to go_metrics.go if it exists alongside this script."""
+    script = Path(__file__).parent / "go_metrics.go"
+    return script if script.exists() else None
+
+
+# Per-run cache: coder_dir -> parsed metrics dict | None
+_go_metrics_cache: dict[Path, dict | None] = {}
+
+
+def run_go_metrics(coder_dir: Path) -> dict | None:
+    """
+    Run go_metrics.go on a Go implementation directory and return the parsed
+    metrics dict. Results are cached so the script runs at most once per coder.
+    Returns None if go_metrics.go is missing, Go is unavailable, or parsing fails.
+    """
+    if coder_dir in _go_metrics_cache:
+        return _go_metrics_cache[coder_dir]
+
+    script = _go_metrics_script()
+    if script is None:
+        _go_metrics_cache[coder_dir] = None
+        return None
+
+    try:
+        result = subprocess.run(
+            ["go", "run", str(script), str(coder_dir)],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        if result.returncode == 0 and result.stdout.strip():
+            parsed = json.loads(result.stdout)
+            if "error" not in parsed or not parsed["error"]:
+                _go_metrics_cache[coder_dir] = parsed
+                return parsed
+            print(
+                f"[go_metrics] error for {coder_dir.name}: {parsed.get('error')}",
+                file=sys.stderr,
+            )
+    except (subprocess.TimeoutExpired, FileNotFoundError, json.JSONDecodeError, ValueError) as e:
+        print(f"[go_metrics] failed for {coder_dir.name}: {e}", file=sys.stderr)
+
+    _go_metrics_cache[coder_dir] = None
     return None
 
 
@@ -122,13 +245,18 @@ def is_test_file(path: Path) -> bool:
 
     A file is a test file if:
     - It lives inside a directory named in TEST_DIRS (at any depth), OR
-    - Its filename matches test_*.py, *_test.py, *_spec.py, spec_*.py
+    - Its filename matches: test_*.py, *_test.py, *_spec.py, spec_*.py (Python)
+    - Its filename matches: *_test.go (Go standard convention)
     """
     parts = path.parts
     for part in parts[:-1]:  # directory components only
         if part.lower() in TEST_DIRS:
             return True
     name = path.name.lower()
+    # Go: _test.go suffix is the standard test file naming convention
+    if name.endswith("_test.go"):
+        return True
+    # Python
     if (
         name.startswith("test_")
         or name.endswith("_test.py")
@@ -237,19 +365,35 @@ _CLASS_PATTERN_NOPYTHON = re.compile(
 )
 
 
-def measure_class_count(files: list) -> int:
+def measure_class_count(files: list, coder_dir: Path | None = None) -> int:
     """
     Count class/struct/type definitions.
     Uses Python AST for Python files (accurate, no false positives from strings/comments).
-    Uses conservative pattern matching for non-Python languages until AST support is added.
+    Uses go_metrics.go AST for Go files (accurate, deterministic).
+    Falls back to conservative pattern matching for other languages.
     """
     py_files = [f for f in files if f.suffix == ".py"]
     if py_files:
         return _measure_class_count_python(files)
-    # Non-Python: conservative pattern fallback
-    # TODO: add language-specific AST support incrementally (e.g., go/ast for Go)
+
+    go_files = [f for f in files if f.suffix == ".go"]
+    if go_files and coder_dir is not None:
+        metrics = run_go_metrics(coder_dir)
+        if metrics is not None:
+            return metrics.get("struct_count", 0)
+        # Fallback: regex-based struct counting for Go
+        count = 0
+        for path in go_files:
+            try:
+                text = path.read_text(encoding="utf-8", errors="replace")
+            except Exception:
+                continue
+            count += len(_CLASS_PATTERN_NOPYTHON.findall(text))
+        return count
+
+    # Other languages: conservative pattern fallback
     total = 0
-    for path in [f for f in files if f.suffix != ".py"]:
+    for path in [f for f in files if f.suffix not in (".py", ".go")]:
         try:
             text = path.read_text(encoding="utf-8", errors="replace")
         except Exception:
@@ -262,16 +406,16 @@ def measure_class_count(files: list) -> int:
 # Function/method count and cyclomatic complexity via lizard
 # ---------------------------------------------------------------------------
 
-def measure_with_lizard(files: list) -> dict:
+def measure_with_lizard(files: list, coder_dir: Path | None = None) -> dict:
     """
     Use lizard for function-level metrics if available.
-    Falls back to AST-based counting for Python if lizard is not installed.
+    Falls back to AST-based counting for Python/Go if lizard is not installed.
     Returns: { functions: [{ name, complexity, loc }], mean_complexity, function_count }
     """
     try:
         import lizard  # type: ignore
     except ImportError:
-        return _measure_functions_ast_fallback(files)
+        return _measure_functions_ast_fallback(files, coder_dir)
 
     functions = []
     for path in files:
@@ -298,34 +442,47 @@ def measure_with_lizard(files: list) -> dict:
     }
 
 
-def _measure_functions_ast_fallback(files: list) -> dict:
+def _measure_functions_ast_fallback(files: list, coder_dir: Path | None = None) -> dict:
     """
-    AST-based function counting for Python when lizard is unavailable.
-    Counts all FunctionDef and AsyncFunctionDef nodes.
+    AST-based function counting when lizard is unavailable.
+    Uses Python AST for Python files.
+    Uses go_metrics.go for Go files (provides both count and mean complexity).
     """
     py_files = [f for f in files if f.suffix == ".py"]
-    count = 0
-    for path in py_files:
-        try:
-            source = path.read_text(encoding="utf-8", errors="replace")
-            tree = ast.parse(source)
-        except Exception:
-            continue
-        for node in ast.walk(tree):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                count += 1
+    if py_files:
+        count = 0
+        for path in py_files:
+            try:
+                source = path.read_text(encoding="utf-8", errors="replace")
+                tree = ast.parse(source)
+            except Exception:
+                continue
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    count += 1
+        return {
+            "functions": [],
+            "mean_complexity": 0.0,
+            "function_count": count,
+            "note": "lizard not available; Python AST fallback (no complexity)",
+        }
 
-    non_py = [f for f in files if f.suffix != ".py"]
-    # For non-Python without lizard, count is unavailable
-    note = "lizard not available; complexity unavailable"
-    if non_py and not py_files:
-        note += "; non-Python AST fallback not implemented"
+    go_files = [f for f in files if f.suffix == ".go"]
+    if go_files and coder_dir is not None:
+        metrics = run_go_metrics(coder_dir)
+        if metrics is not None:
+            return {
+                "functions": [],
+                "mean_complexity": metrics.get("mean_complexity", 0.0),
+                "function_count": metrics.get("function_count", 0),
+                "note": "go_metrics.go AST fallback",
+            }
 
     return {
         "functions": [],
         "mean_complexity": 0.0,
-        "function_count": count,
-        "note": note,
+        "function_count": 0,
+        "note": "lizard not available; no AST fallback for this language",
     }
 
 
@@ -397,16 +554,26 @@ def _extract_api_surface_nopython(files: list) -> set:
     return names
 
 
-def extract_api_surface(files: list) -> set:
+def extract_api_surface(files: list, coder_dir: Path | None = None) -> set:
     """
     Extract public API surface using language-appropriate deterministic method.
-    AST-based for Python; pattern-based for others until language-specific AST is added.
+    - Python: AST-based (accurate)
+    - Go: go_metrics.go AST-based (accurate exported names), fallback to regex
+    - Other: pattern-based
     """
     py_files = [f for f in files if f.suffix == ".py"]
     if py_files:
         return _extract_api_surface_python(files)
-    else:
+
+    go_files = [f for f in files if f.suffix == ".go"]
+    if go_files and coder_dir is not None:
+        metrics = run_go_metrics(coder_dir)
+        if metrics is not None and "exported_names" in metrics:
+            return set(metrics["exported_names"])
+        # Fallback to regex-based Go extraction
         return _extract_api_surface_nopython(files)
+
+    return _extract_api_surface_nopython(files)
 
 
 # ---------------------------------------------------------------------------
@@ -474,15 +641,33 @@ def capture_ui_text_from_sandbox(coder_dir: Path) -> tuple:
 
     The sandbox uses a temporary HOME/APPDATA directory so the expense tracker's
     data files are isolated from the real user home and from other coders.
+
+    For Go: builds the binary once (cached), then invokes it for each test command.
     """
     language = detect_language(coder_dir)
     invoke_cmd = get_invoke_command(coder_dir, language)
 
     if invoke_cmd is None:
-        # Language not yet supported for sandbox execution — fall back to static analysis
         non_test_files = collect_non_test_files(coder_dir)
         strings = _extract_ui_text_static(non_test_files, language)
         return strings, f"static_fallback ({language})"
+
+    # For Go: resolve the __go_build__ sentinel to an actual binary path.
+    if invoke_cmd == ["__go_build__"]:
+        if coder_dir not in _go_binary_cache:
+            print(f"[comparator] Building Go binary for {coder_dir.name}...", file=sys.stderr)
+            binary = _build_go_binary(coder_dir)
+            _go_binary_cache[coder_dir] = binary
+            if binary:
+                print(f"[comparator] Go build succeeded: {binary}", file=sys.stderr)
+            else:
+                print(f"[comparator] Go build FAILED for {coder_dir.name}", file=sys.stderr)
+        resolved_binary = _go_binary_cache.get(coder_dir)
+        if resolved_binary is None:
+            non_test_files = collect_non_test_files(coder_dir)
+            strings = _extract_ui_text_static(non_test_files, language)
+            return strings, f"static_fallback (go build failed)"
+        invoke_cmd = [str(resolved_binary)]
 
     output_lines = set()
     sandbox_errors = 0
@@ -807,9 +992,9 @@ def main():
         test_file_count = len(all_files) - len(non_test_files)
 
         loc = measure_loc(non_test_files)
-        class_count = measure_class_count(non_test_files)
-        function_metrics = measure_with_lizard(non_test_files)
-        api_surface = extract_api_surface(non_test_files)
+        class_count = measure_class_count(non_test_files, coder_dir=coder_dir)
+        function_metrics = measure_with_lizard(non_test_files, coder_dir=coder_dir)
+        api_surface = extract_api_surface(non_test_files, coder_dir=coder_dir)
 
         # UI text: run the implementation in a sandbox and capture actual CLI output
         ui_text, method = capture_ui_text_from_sandbox(coder_dir)

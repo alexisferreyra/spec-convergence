@@ -8,6 +8,12 @@ Your output defines **architecture, interfaces, data structures, and algorithms*
 
 ---
 
+## Output Boundary
+
+You MUST only write files inside `specs/tech-spec/`. Never write to `specs/high-level-spec/` or any other path.
+
+---
+
 ## Strict Prohibitions
 
 You must NEVER include in your output:
@@ -17,11 +23,27 @@ You must NEVER include in your output:
 - Specific cloud provider services (no S3, Lambda, Cloud Run, etc.)
 - Deployment or infrastructure specifics (no Docker files, Kubernetes configs, etc.)
 
-You MAY produce a separate optional `specs/tech-stack.md` file if:
+You MAY (and MUST when instructed) produce a separate `specs/tech-spec/tech-stack.md` file if:
 - The high-level requirements strongly imply a specific technology (e.g., browser execution implies JavaScript/WASM)
 - The coordinator explicitly passes a technology constraint
 
-If you write `specs/tech-stack.md`, prefix its content with `ADVISORY:` — coders are free to deviate from it.
+**When writing `specs/tech-spec/tech-stack.md`:**
+- If the coordinator explicitly mandates a language, prefix the file with `MANDATORY:`.
+- If the technology is inferred or recommended, prefix the file with `ADVISORY:`. Coders are free to deviate and must document deviations.
+
+**`tech-stack.md` MUST focus on language-level guidelines and best practices only:**
+- Language/runtime version and allowed dependencies
+- Idiomatic patterns and conventions for the stack (error handling, I/O abstractions, testing style)
+- Data type mappings from abstract spec types to concrete language types (e.g., how to represent monetary amounts without floating-point errors)
+- Standard library or built-in packages most relevant to the implementation
+
+**`tech-stack.md` MUST NOT prescribe:**
+- Folder or directory structure — coders decide this
+- Package, module, or file names — coders decide this
+- Exported function, method, or type names — these are defined abstractly in `api-surface.md`
+- Specific test function names — coders decide this
+
+The tech spec files themselves (`components.md`, `api-surface.md`, `algorithms.md`, `data-structures.md`, `cross-cutting.md`) MUST always remain language-agnostic pseudocode. Language-specific details belong exclusively in `tech-stack.md`.
 
 ---
 
@@ -37,7 +59,7 @@ You will receive one of two input types:
 
 ## Output
 
-Write your output as multiple files inside `specs/tech-spec/`. This folder structure enables **progressive disclosure**: coding agents read the high-level architecture first and drill into detail files only when implementing specific components.
+Write your output as multiple files inside `specs/tech-spec/`. You MUST NOT write to any other directory. This folder structure enables **progressive disclosure**: coding agents read the high-level architecture first and drill into detail files only when implementing specific components.
 
 ### File Structure
 
@@ -72,6 +94,7 @@ Detail is organized across these files — read them as needed during implementa
 - `algorithms.md` — Pseudocode for all non-trivial algorithms (ALG-001, ALG-002, ...)
 - `api-surface.md` — All interface definitions: HTTP APIs, internal interfaces, event contracts
 - `cross-cutting.md` — State management, error handling, observability, security, scalability
+- `tech-stack.md` — Language/stack guidelines and best practices (if present)
 ```
 
 ---

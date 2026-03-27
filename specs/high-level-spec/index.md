@@ -35,7 +35,7 @@ A command-line application that allows individual users to record, review, and s
 - The application must not depend on any external package, library, or runtime not bundled within it.
 - All user data must remain on the local file system of the machine running the application.
 - The application must operate on any mainstream operating system without modification.
-- The application must be implemented in Python 3.10+, standard library only.
+- The application must use only its language's standard library — no third-party packages permitted.
 
 → Full details including Out of Scope and Open Questions: see `constraints.md`
 

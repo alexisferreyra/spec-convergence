@@ -69,7 +69,7 @@ Edge cases:
 - Input "0.00": rejected — must be greater than zero.
 - Input "abc": rejected — not parseable as a number.
 
-> **Implementation note (ALG-002 and ALG-003):** All amount values must be represented and computed using the platform's fixed-precision decimal arithmetic type (e.g., Python's `decimal.Decimal`). Use ROUND_HALF_UP rounding mode when rounding to 2 decimal places. Do not convert amounts to integer cents for arithmetic. All intermediate summation values must remain in the fixed-precision decimal type throughout; convert to a formatted string only at the display formatting stage.
+> **Implementation note (ALG-002 and ALG-003):** All amount values must be computed using a representation that avoids floating-point precision errors. Languages that provide a native fixed-precision decimal type in their standard library SHOULD use it. Languages without a native decimal type MUST use an equivalent integer-based representation (e.g., amounts stored as integer cents, where $4.50 = 450 cents). In all cases: the JSON storage format stores amounts as decimal strings with exactly two decimal places (e.g., `"4.50"`, `"10.00"`); the display formatter produces the same two-decimal-place string form; and all intermediate summation must use the chosen fixed-precision representation throughout — never a floating-point intermediate. See `specs/tech-stack.md` for the language-specific implementation choice.
 
 ---
 
@@ -163,21 +163,21 @@ Edge cases:
 
 ---
 
-## Public Function Signatures for algorithms.py
+## Public Function Signatures for the Algorithms Module
 
-The following three functions must be the only public module-level exports of `algorithms.py`:
+The following three functions MUST be the only public module-level exports of the algorithms module:
 
-```
-generate_next_id(existing_records: list, last_id: int) -> int
+```pseudocode
+GenerateNextID(existingRecords: List<ExpenseRecord>, lastID: PositiveInteger) -> PositiveInteger
   ALG-001. Returns the next monotonically increasing integer ID that has never been assigned before.
-  existing_records: the current in-memory expense list (may be empty).
-  last_id: the highest ID ever assigned, loaded from the storage file (DS-005); pass 0 if no ID has ever been assigned.
+  existingRecords: the current in-memory expense list (may be empty).
+  lastID: the highest ID ever assigned, loaded from the storage file (DS-005); pass 0 if no ID has ever been assigned.
 
-parse_amount(raw_input: str) -> FixedDecimal(2)
-  ALG-002. Returns a value rounded to 2 decimal places, or raises ParseError.
+ParseAmount(rawInput: String) -> Result<FixedDecimal(2), ParseError>
+  ALG-002. Returns a validated monetary amount, or ParseError on failure.
 
-compute_monthly_summary(records: list) -> list
-  ALG-003. Returns a list of MonthlySummaryRecord sorted chronologically.
+ComputeMonthlySummary(records: List<ExpenseRecord>) -> List<MonthlySummaryRecord>
+  ALG-003. Returns a list of MonthlySummaryRecord sorted chronologically ascending.
 ```
 
-All other helper functions within `algorithms.py` (e.g., internal string-to-decimal conversion, month-label mapping) must be private (prefixed with underscore or equivalent convention). Do not add a public `run_cli` or `month_to_name` function.
+All other helper functions within the algorithms module (e.g., internal string-to-number conversion, month-label mapping) MUST be private (unexported/module-internal). Do not add a public month-to-name or format-amount helper function to the algorithms module's public API.
