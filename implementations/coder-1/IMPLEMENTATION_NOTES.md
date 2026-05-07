@@ -1,56 +1,49 @@
-# Implementation Notes: Coder 1
+# Implementation Notes — Coder 1
 
 ## Technology Choices
-- Language: Go 1.21
-- Key libraries/frameworks: Standard library only — `encoding/json`, `os`, `path/filepath`, `fmt`, `strconv`, `strings`, `sort`, `time`, `io`, `math/rand`, `testing`
-- Rationale: Go is mandatory per tech-stack.md (MANDATORY directive). The standard library provides all primitives needed: JSON serialization, file I/O, atomic file operations via rename, and a strong testing framework.
+
+- **Language**: Go 1.21 (standard library only, zero third-party dependencies)
+- **Amount representation**: `int64` cents internally; decimal string (e.g. `"4.50"`) in JSON storage
+- **Atomic writes**: Write to temp file, `Sync()`, then `Rename()` for crash safety
+- **Storage location**: `$HOME/.expense-tracker/expenses.json` (POSIX) or `%APPDATA%\expense-tracker\expenses.json` (Windows)
 
 ## Module Breakdown
-| Module/File | Spec Reference | Description |
-|-------------|----------------|-------------|
-| `cmd/expense-tracker/main.go` | Component: CLI Entry Point | Entry point — parses argv, creates storage, routes command, sets exit code |
-| `internal/models/models.go` | DS-001 through DS-005 | All data structure types (ExpenseRecord, MonthlySummaryRecord, ParsedCommand, StorageConfig, CommandArguments subtypes) and error types (ParseError, StorageError, AppError) |
-| `internal/algorithms/algorithms.go` | ALG-001, ALG-002, ALG-003 | GenerateNextID, ParseAmount, ComputeMonthlySummary — pure functions with no I/O |
-| `internal/parser/parser.go` | Component: Argument Parser, API: ParseArgv | ParseArgv — parses raw argv into ParsedCommand; validates amount format and ID type |
-| `internal/router/router.go` | Component: Command Router, API: Route | Route — dispatches ParsedCommand to the appropriate handler; contains help text constant |
-| `internal/handlers/handlers.go` | Components: Add Handler, Remove Handler, List Handler, Summary Handler | AddExpense, RemoveExpense, ListExpenses, SummarizeExpenses — business logic with io.Writer output |
-| `internal/storage/storage.go` | Component: Storage Layer, DS-004, DS-005, ALG-004 | Storage.Load, Storage.Save — JSON persistence with atomic write-then-rename; StorageConfig resolution |
-| `internal/formatter/formatter.go` | Component: Display Formatter | FormatExpenseList, FormatMonthlySummary, FormatAddSuccess, FormatRemoveSuccess, FormatError, FormatEmpty — pure string formatting |
+
+| Package | Responsibility |
+|---------|---------------|
+| `cmd/expense-tracker` | Entry point; parses args, invokes router, handles exit codes |
+| `internal/models` | Core data structures (`ExpenseRecord`, `ParsedCommand`, `AppError`, argument types) |
+| `internal/algorithms` | Pure computation: `GenerateNextID`, `ParseAmount`, `ComputeMonthlySummary` |
+| `internal/storage` | JSON file persistence with atomic writes; `Load`/`Save` interface |
+| `internal/idgenerator` | Thin delegation to `algorithms.GenerateNextID` |
+| `internal/formatter` | String formatting for all output; no I/O, returns strings only |
+| `internal/parser` | CLI argument parsing via `ParseArgv`; validates inputs and returns typed arguments |
+| `internal/handlers` | Business logic for each command; injects `io.Writer` and `*storage.Storage` |
+| `internal/router` | Dispatches `ParsedCommand` to the right handler; single `Route` export |
 
 ## Spec Ambiguities Encountered
 
-### Ambiguity 1: Handler I/O model
-- Spec location: `components.md` (I/O prohibition note) vs `api-surface.md` (interface signatures with `out, errOut` parameters)
-- What was unclear: `components.md` says handlers "return their result to the CLI Entry Point" but `api-surface.md` defines handler interfaces with `io.Writer` parameters for output. These are two different models.
-- Decision made: Followed the `api-surface.md` interface definition as authoritative. Handlers write to `io.Writer` parameters and return an error value. The CLI Entry Point handles exit codes. This matches the interface signatures exactly.
-- Impact: All four handlers (AddExpense, RemoveExpense, ListExpenses, SummarizeExpenses) take `out io.Writer, errOut io.Writer` parameters.
+1. **`add` argument ordering for validation**: The spec lists error precedence as: missing args → absent/whitespace amount (BEFORE non-numeric) → non-numeric → more than 2 decimals → zero/negative → empty description. Followed this exact ordering in `parseAdd`.
 
-### Ambiguity 2: "Too many decimal places" error message
-- Spec location: ALG-002 in `algorithms.md` vs `api-surface.md` mandatory message constants
-- What was unclear: ALG-002 specifies returning `ParseError("amount must have at most two decimal places")` for inputs with >2 decimal places, but `api-surface.md` does not list this as a separate error output — only `"amount must be a number (e.g., 9.99 or 10)."` is specified for invalid/non-numeric amounts.
-- Decision made: Kept the more descriptive message `"amount must have at most two decimal places."` as specified in the algorithm definition, since it provides better user feedback.
-- Impact: Users entering amounts like "9.999" see a specific message rather than the generic number format hint.
+2. **Usage hints vs. error messages**: "Usage: ..." lines must NOT be prefixed with `Error:`. Implemented a `isUsageHint` helper in `main.go` to distinguish these from error messages.
 
-### Ambiguity 3: Formatter output trailing newline
-- Spec location: `api-surface.md` (CLI Contract, list and summary outputs)
-- What was unclear: The spec shows formatted table examples without specifying whether the output ends with a trailing newline. The handlers call `fmt.Fprintln` which adds one newline after the formatter's return value.
-- Decision made: Formatter functions return strings without trailing newlines; the handlers call `fmt.Fprintln` to write the output, which adds a single trailing newline. This matches standard Unix CLI output conventions.
-- Impact: All handlers use `fmt.Fprintln(out, formatter.FormatXxx(...))`.
+3. **`FormatError` call for remove NotFound**: The spec explicitly states `FormatError` MUST be called and the result written to `io.Writer` for the "not found" case. Implemented this in the router's remove branch.
 
-### Ambiguity 4: Date column header alignment in list output
-- Spec location: `api-surface.md` (list command output format)
-- What was unclear: The spec specifies "ID: right-aligned integer" and "Amount: right-aligned" but does not explicitly state the alignment of "Date" and "Description" column headers. The sample output shows them left-aligned with spaces.
-- Decision made: Date and Description columns are left-aligned; ID and Amount are right-aligned. This matches the visual appearance in the spec's sample output.
-- Impact: `formatter.FormatExpenseList` uses `%*d` for ID, `%-*s` for Date and Description, `%*s` for Amount.
+4. **`Route` single `io.Writer` parameter**: The spec forbids a second `errWriter`. All output (success and error messages) goes to the single `w` parameter. Error messages for known error conditions are formatted and written to `w` by the router/handlers, not to stderr.
+
+5. **Help text exact format**: Reproduced the exact character-for-character help text as specified, including spacing in the commands table.
 
 ## Assumptions
-1. The `rand.Int63()` call for temp file naming does not need to be seeded — Go 1.20+ auto-seeds `math/rand`. For Go 1.21, this is safe.
-2. The `os.MkdirAll` with mode `0700` is appropriate for the storage directory — only the owner can read/write/execute.
-3. Records are sorted by ID before storage write, ensuring stable ordering on disk.
-4. When listing/summarizing, records are sorted by ID ascending in memory after loading — the sort in `handlers.go` handles any edge cases where on-disk order might differ.
+
+- The `add` command validates empty/whitespace-only descriptions AFTER validating the amount, matching the spec's error precedence ordering.
+- The `SummarizeExpenses` handler always delegates to `algorithms.ComputeMonthlySummary` with no local grouping logic.
+- Storage errors use the template `"storage file contains invalid data: {detail}"` for all storage-layer failures.
+- `ParseAmount` with a whitespace-only string returns the "amount must be a number" error (treated as absent).
+- The `idgenerator` package is a thin wrapper per spec; actual logic lives in `algorithms`.
 
 ## Known Limitations
-1. No cleanup of orphaned temp files from interrupted writes at startup (cross-cutting.md mentions this is optional).
-2. `math/rand` is used for temp file naming — this is non-cryptographic and acceptable for temp file names.
-3. No `--debug` or `--verbose` flag implemented (cross-cutting.md says "Optional debug/verbose mode is permitted but not required").
-4. The `AppError` type is defined but not used in the current implementation — all errors are either `ParseError` or `StorageError`. It's kept for future extensibility per the spec's error type definitions.
+
+- No concurrent access protection (file locking). Simultaneous writes from multiple processes could corrupt data.
+- The `atomicWrite` function uses a simple random suffix for temp file naming; very low but non-zero collision probability.
+- The `add` command assigns today's date automatically; there is no way to specify a custom date via CLI.
+- Storage validation is inline in `Load()` per spec; very complex storage files may produce verbose error messages.

@@ -2,116 +2,93 @@
 
 ## Context
 
-These clarifications are needed because the following convergence dimension failed:
+Three dimensions failed in iteration 6. All failures have a root cause traceable to tech spec under-specification, not scope ambiguity — re-entry is at `tech_spec`, not `high_level_spec`.
 
-| Dimension | Measured | Threshold | Status |
-|-----------|----------|-----------|--------|
-| ui_text_similarity_pct | 62.3% | 70% (min) | FAIL |
+| Dimension | Measured | Threshold | Result |
+|---|---|---|---|
+| loc_divergence_pct | 39.9% | ≤15% | FAIL |
+| method_count_divergence_pct | 43.8% | ≤20% | FAIL |
+| ui_text_similarity_pct | 94.9% | ≥100% | FAIL |
 
-All structural and behavioral dimensions passed. Structural convergence is achieved. Re-entering at tech spec only to resolve interface (UI text) divergence.
+**Passed:** class_count_divergence_pct (0.0%), cyclomatic_complexity_divergence_pct (4.3%), api_surface_similarity_pct (98.0%).
+
+Root cause summary:
+- LOC and method count failures are caused entirely by coder-1 adding private helper functions for numeric parsing in the algorithms package and JSON validation in the storage package. These helpers are not required nor prohibited by the current spec — this clarification makes them explicitly prohibited.
+- The UI text failure is a single missing `"Error: "` prefix in coder-3's remove not-found output. The existing spec specifies the full output string but the assembly constraint around `fmt.Sprintf` and `FormatError` was ambiguous enough that coder-3 stored the complete message in `AppError.Message` including the trailing `.` but without the `"Error: "` prefix being applied by `FormatError`.
 
 ---
 
 ## Required Clarifications
 
-### Clarification 1: Define exact StorageError message strings for all JSON validation failures
+### Clarification 1: Tighten the remove not-found error assembly rule to eliminate "Error: " prefix ambiguity
 
-- **Affects dimension:** ui_text_similarity_pct (estimated impact: 5–8 percentage points — highest impact item)
-- **Current spec location:** `api-surface.md`, `StorageLayerInterface` — the interface defines `StorageError` but does not prescribe the exact message strings emitted when JSON validation fails
-- **Observed divergence:** Coder-1 implemented five distinct error strings, one per field validation failure:
-  - `"storage file contains invalid expense record."`
-  - `"storage file contains invalid expense record:"`
-  - `"storage file has invalid expenses field."`
-  - `"storage file has invalid last_id field."`
-  - `"storage file has invalid structure."`
+- Affects dimension: `ui_text_similarity_pct` (94.9%, threshold 100%)
+- Current spec location: `specs/tech-spec/api-surface.md` — RemoveExpense handler, Error outputs section; "Assembly constraint for ID-not-found error message" block; "Error message formatting policy" block under the `add` command section
+- Observed divergence: Coder-1 and coder-2 emit `"Error: no expense with ID <id> found."` to stderr (correct). Coder-3 emits `"no expense with ID <id> found."` — the `"Error: "` prefix is missing. The existing assembly constraint mandates `fmt.Sprintf("no expense with ID %d found.", id)` for the message content but does not make sufficiently explicit that the full stderr output MUST be `"Error: no expense with ID <id> found."` — i.e., that `FormatError` must be applied before writing.
+- Required clarification:
+  1. In the Error outputs section for the `remove` command, expand the existing entry for "ID not found" to read:
 
-  Coders 2 and 3 both used one generic parameterized message: `"storage file contains invalid data:"`
+     > ID not found: `Error: no expense with ID {id} found.`
+     > — The `AppError.Message` field MUST be set to `fmt.Sprintf("no expense with ID %d found.", id)` per the assembly constraint below. `FormatError` is then called on that message to produce `"Error: no expense with ID <id> found."`, which is written to stderr. The `"Error: "` prefix MUST NOT be embedded in the `fmt.Sprintf` template string or in `AppError.Message` — it is applied exclusively by `FormatError` at output time.
 
-  The spec does not define which form is correct. This is a pure spec omission.
+  2. Add a **Mandatory Message Template** note immediately after the assembly constraint block:
 
-- **Required clarification:** Add a "Mandatory StorageError Message Strings" block to `api-surface.md` in the `StorageLayerInterface` section. The canonical error message format for ALL JSON validation failures (invalid structure, missing fields, invalid field values) MUST use the following single template:
+     > **Mandatory — `FormatError` is required for remove not-found output:** The `RemoveExpense` handler MUST pass the `AppError.Message` value through `FormatError` before writing to the `io.Writer`. The string written to the writer MUST be `"Error: no expense with ID <id> found.\n"`. Implementations that write `"no expense with ID <id> found.\n"` (without the `Error: ` prefix) are non-conformant.
 
-  ```
-  "storage file contains invalid data: {detail}"
-  ```
-
-  Where `{detail}` is a short description of the specific failure (e.g., `"missing 'expenses' field"`, `"'last_id' is not an integer"`, `"expense record is missing 'id' field"`). The prefix `"storage file contains invalid data: "` (including the trailing space after the colon) is MANDATORY and MUST NOT be varied. Implementations MUST NOT use separate distinct message strings for different field-level failures.
-
-  The `Error: ` prefix is applied by `format_error` at output time and is NOT part of this string constant.
-
-  Also add an explicit prohibition: implementations MUST NOT define separate message strings for individual field-level validation failures (e.g., `"storage file has invalid last_id field."` is prohibited; `"storage file has invalid expenses field."` is prohibited; `"storage file has invalid structure."` is prohibited).
-
-- **Do not change:** The `StorageError` type definition in `cross-cutting.md` (single `message` field). The `load()` and `save()` interface signatures. The behavior that a syntactically invalid file is a read error (not silently empty).
+- Do not change: The `fmt.Sprintf("no expense with ID %d found.", id)` assembly rule. The prohibition on splitting `"no expense with ID"` as a separate literal. The `FormatError` contract. The existing error message formatting policy block under the `add` command section (it already mandates `Error: ` prefix for all error output — this clarification makes the same requirement explicit for the remove not-found case specifically).
 
 ---
 
-### Clarification 2: Define exact unknown command error message format
+### Clarification 2: Explicitly cap private helper functions in the algorithms package
 
-- **Affects dimension:** ui_text_similarity_pct (estimated impact: 3–5 percentage points)
-- **Current spec location:** `api-surface.md` — the CLI contract section does not define a "Command: unknown" section; the `help` command section defines help output but nothing defines what happens when an unrecognized command token is provided
-- **Observed divergence:**
-  - Coder-2 produces: `"'. run 'expense-tracker help' for usage."`
-  - Coder-3 produces: `"'. run 'expense-tracker help' for available commands."`
-  - Coder-1 uses a different error path entirely (no matching suffix)
+- Affects dimensions: `loc_divergence_pct` (39.9%, threshold 15%), `method_count_divergence_pct` (43.8%, threshold 20%)
+- Current spec location: `specs/tech-spec/algorithms.md` — Public Function Signatures section, at the end after the mandatory exhaustive whitelist paragraph
+- Observed divergence: Coder-1 defines 6 private helpers in `algorithms.go`: `isDigits`, `parseDigits`, `extractYearMonth`, `parseInt4`, `parseInt2`, `monthNumberToLabel`. Coders-2 and 3 use standard library functions (`strconv.ParseFloat`, `strings.Contains`, etc.) directly and define at most one private helper (`monthNumberToLabel` or equivalent). The extra helpers in coder-1 add ~80 lines and inflate the function count by 5 compared to the other coders.
+- Required clarification: In `algorithms.md`, append the following rule immediately after the existing "Mandatory exhaustive whitelist — algorithms package exports" paragraph:
 
-  "for usage" vs "for available commands" is an arbitrary choice made independently by each coder because no canonical form is specified.
+  > **Mandatory — exhaustive list of permitted private (unexported) functions in the `algorithms` package:**
+  > The algorithms package MUST contain AT MOST ONE private (unexported) function beyond the three exported ones: a month-number-to-label mapping helper (e.g., `monthLabel(m int) string` or equivalent) used by `ComputeMonthlySummary`. No other private function is permitted.
+  >
+  > Specifically:
+  > - `ParseAmount` MUST be implemented as a single function body using Go standard library functions directly — `strings.TrimSpace`, `strings.Contains`, `strings.Index`, `strconv.ParseFloat` or `strconv.ParseInt`, `strings.Split`. It MUST NOT delegate to private numeric-parsing helpers. The following private function names — and all functional equivalents — are explicitly prohibited: `isDigits`, `parseDigits`, `parseInt4`, `parseInt2`, `extractYearMonth`, `parseYear`, `parseMonth`, `parseTwoDigits`, and any other private function that parses or validates numeric character sequences.
+  > - `GenerateNextID` MUST be implemented as a single function body. No private helper is permitted for this function.
+  > - `ComputeMonthlySummary` MAY delegate to a single private month-label helper (e.g., `monthLabel(m int) string`). This is the only permitted private function in the package.
+  >
+  > The total function count of the algorithms package MUST be 3 (exported) + at most 1 (private) = at most 4 functions.
 
-- **Required clarification:** Add a new "Command: unknown (error)" section to `api-surface.md` under the CLI contract block, after the `help` section. It MUST specify:
-
-  When the user invokes the application with a command name that is not one of `add`, `list`, `remove`, `summary`, `help`, the application MUST write the following to stderr and exit with code 1:
-
-  ```
-  Error: unknown command '{command}'. Run 'expense-tracker help' for usage.
-  ```
-
-  Where `{command}` is the literal unrecognized token supplied by the user. The exact suffix text is `". Run 'expense-tracker help' for usage."` — note the capital R in `Run`, the single quotes around `expense-tracker help`, and the trailing period. This string MUST appear as a `Mandatory Message Constant` in `api-surface.md`:
-
-  ```
-  "unknown command '{command}'. Run 'expense-tracker help' for usage."
-  ```
-
-  The `Error: ` prefix is applied by `format_error` at output time and is NOT part of this constant. The `{command}` placeholder is replaced with the actual unrecognized command string at runtime.
-
-- **Do not change:** The help output format (the verbatim help text block already specified). The behavior for missing arguments to known commands (those use `Usage:` hints, not this message).
+- Do not change: The three exported functions (`GenerateNextID`, `ParseAmount`, `ComputeMonthlySummary`) and their signatures. The pseudocode logic of each algorithm. The behavior of `ParseAmount` (validation order, error messages, fixed-point representation).
 
 ---
 
-### Clarification 3: Prohibit defensive internal error messages not in the spec
+### Clarification 3: Explicitly cap private helper functions in the storage package
 
-- **Affects dimension:** ui_text_similarity_pct (estimated impact: 2–3 percentage points)
-- **Current spec location:** `cross-cutting.md`, "Error Handling Strategy" section — the `AppError` row in the error layer table describes an "Unexpected/internal" catch-all but does not restrict what router-level or handler-level defensive assertions may emit
-- **Observed divergence:** Coder-2 uniquely emits three internal defensive error strings not present in Coders 1 or 3:
-  - `"internal error: unexpected argument type for add."`
-  - `"internal error: unexpected argument type for remove."`
-  - `"internal error: unrecognized command '"`
+- Affects dimensions: `loc_divergence_pct` (39.9%, threshold 15%), `method_count_divergence_pct` (43.8%, threshold 20%)
+- Current spec location: `specs/tech-spec/api-surface.md` — StorageLayerInterface section; `specs/tech-spec/algorithms.md` — ALG-004 atomic write description
+- Observed divergence: Coder-1 defines 5 private helpers in `storage.go` beyond the exported ones: `validateStorageFile`, `atomicWrite`, `randomSuffix`, `splitOnDot`, `isDigits`, `stringToInt64`. Coders-2 and 3 define at most 3 private helpers (atomic write machinery and amount conversion). The extra validation helper `validateStorageFile` alone adds ~40 lines.
+- Required clarification: In `api-surface.md`, in the StorageLayerInterface section, immediately after the "Mandatory — no extra exported constructor functions in the storage package" rule, add:
 
-  These are defensive runtime checks in Coder-2's router for impossible argument type mismatches. They are not in the spec, and their presence contributes unique strings that lower the Jaccard similarity score.
+  > **Mandatory — exhaustive list of permitted private (unexported) functions in the `storage` package:**
+  > The storage package MUST NOT define a `validateStorageFile` function or any equivalent private function that encapsulates JSON structure validation logic. JSON field validation for the `Load()` operation MUST be performed inline in the `Load()` function body — it MUST NOT be extracted into a separate private helper.
+  >
+  > The permitted private functions in the storage package are:
+  > - `defaultStoragePath() string` — resolves the OS-specific default file path
+  > - `atomicWrite(targetPath string, data []byte) error` — implements ALG-004
+  > - `randomSuffix() string` — generates the random suffix for the temp file name (used by `atomicWrite`)
+  > - At most two amount-conversion helpers if needed for JSON round-trip: one function to convert an integer cents value to a decimal string (e.g., `centsToString(cents int64) string`) and one to parse a decimal string to integer cents (e.g., `stringToCents(s string) (int64, error)`)
+  >
+  > No other private function is permitted in the storage package. In particular, private helpers for character-level parsing (`splitOnDot`, `isDigits`, `stringToInt64`, `parseInt`, or equivalent) are prohibited — use `strconv.ParseInt`, `strconv.ParseFloat`, `strings.Split`, or `strings.Contains` from the standard library directly.
 
-- **Required clarification:** Add the following rule to the `cross-cutting.md` "Error Handling Strategy" section, under the `AppError` row or as a new paragraph immediately after the table:
-
-  "**Prohibition on non-spec defensive messages:** Implementations MUST NOT emit any error string that is not defined in this spec. Defensive runtime checks for conditions that are structurally impossible (e.g., impossible argument type after parsing, unreachable router branches) MUST be implemented as Python `assert` statements or `raise AssertionError(...)` — NOT as user-facing error messages with custom text. Any `assert` failure that reaches the user will be caught by the unexpected-error handler and printed as `Unexpected error: <AssertionError message>` — this is acceptable for unreachable code paths. Implementations MUST NOT define strings of the form `'internal error: ...'` or any string not present in the Mandatory Message Constants blocks in `api-surface.md`."
-
-- **Do not change:** The `AppError` catch-all mechanism for genuinely unexpected errors (`"Unexpected error: ..."`). The existing error handling architecture.
+- Do not change: The four exported Storage functions (`NewStorage`, `NewStorageAt`, `Load`, `Save`) and their signatures. The atomic-write ALG-004 behavior. The JSON validation behavior and the mandatory error message template `"storage file contains invalid data: {detail}"`.
 
 ---
 
-### Clarification 4: Restrict docstring vocabulary to prevent comparator false-positive string extraction
+### Clarification 4: Explicitly prohibit exporting StoragePath() or any additional Storage methods
 
-- **Affects dimension:** ui_text_similarity_pct (estimated impact: 2–4 percentage points — measurement noise from docstring strings being extracted as UI text)
-- **Current spec location:** `cross-cutting.md`, "Documentation Standards" section — the existing forbidden keyword list covers 12 words but does not cover terms like `confirmation`, `returns`, `successfully` that appear in docstrings and are being matched by the comparator's CLI pattern heuristics
-- **Observed divergence:** Strings extracted from docstrings (not user-facing output) are inflating the apparent UI text divergence:
-  - Coder-1: `"return confirmation string for a removed record."` (docstring fragment)
-  - Coder-2: `"return success confirmation for a newly added record."`, `"return success confirmation for a removed record."` (docstrings)
-  - Coder-3: `"execute the remove command.\n\n    returns a formatted confirmation string..."` (full docstring)
+- Affects dimension: `api_surface_similarity_pct` (currently passing at 98.0% — this clarification prevents regression in iteration 7)
+- Current spec location: `specs/tech-spec/api-surface.md` — StorageLayerInterface section, mandatory naming rules for Storage constructors
+- Observed divergence: Coder-1 exports `StoragePath() string` on `*Storage`. Coders-2 and 3 do not. This method is not required by any spec section and is not called by any other component.
+- Required clarification: In `api-surface.md`, in the StorageLayerInterface section, append the following rule immediately after the mandatory naming rule for Storage constructors:
 
-  These are not user output but are triggering the comparator's CLI message extraction heuristics because they contain words that overlap with the forbidden keyword list (e.g., `"confirmation"`, `"returns"`, `"record"`).
+  > **Mandatory — `*Storage` exports exactly four identifiers.** The `storage` package MUST expose EXACTLY the following four exported identifiers: `NewStorage()`, `NewStorageAt(path string)`, `Load()`, and `Save(records []models.ExpenseRecord, lastID int64) error`. No additional exported method, function, or field may be added to the storage package or to the `*Storage` type. Concretely: `StoragePath() string`, `Path() string`, `FilePath() string`, and any other getter or utility method are explicitly prohibited. If a storage path value is needed for testing, use `NewStorageAt` with a known path — do not expose the path via a public method.
 
-- **Required clarification:** Extend the forbidden keyword list in the `cross-cutting.md` "Documentation Standards" section by adding the following words to the existing 12:
-
-  Add to the forbidden list: `confirmation`, `record`, `returns`, `formatted`, `string`, `execute`, `command`, `perform`, `produces`, `generates`
-
-  The complete updated forbidden keyword list becomes: `parse`, `validate`, `amount`, `expense`, `remove`, `summarize`, `invalid`, `must`, `recorded`, `successfully`, `error`, `usage`, `confirmation`, `record`, `returns`, `formatted`, `string`, `execute`, `command`, `perform`, `produces`, `generates`
-
-  Additionally, add this rule: "Docstrings for functions in `formatter.py`, `handlers.py`, `parser.py`, and `algorithms.py` MUST NOT contain any noun phrase that could describe a user-facing output string. The safest compliant docstring for any function in these modules is a single imperative verb phrase of at most four words using only generic CS vocabulary (e.g., `"""Transform list to table."""`, `"""Build output string."""`). If a compliant short docstring cannot be written without using forbidden vocabulary, the docstring body MUST be entirely omitted — the `def` line alone is sufficient."
-
-- **Do not change:** The prohibition on embedding verbatim user-facing message strings in docstrings (already in place). The requirement that public functions MUST include docstrings (can have an empty body `"""..."""` or a one-line generic summary).
+- Do not change: The four existing exported Storage functions and their signatures.

@@ -415,7 +415,7 @@ BINARY_EXTENSIONS = {
     ".db", ".sqlite", ".lock",
 }
 
-IGNORED_DIRS = {".git", "__pycache__", "node_modules", ".venv", "venv", ".mypy_cache", ".pytest_cache"}
+IGNORED_DIRS = {".git", "__pycache__", "node_modules", ".venv", "venv", ".mypy_cache", ".pytest_cache", "build"}
 
 # Directories that contain test files — excluded from structural/behavioral metrics
 TEST_DIRS = {"tests", "test", "spec", "specs", "__tests__"}

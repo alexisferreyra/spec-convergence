@@ -23,15 +23,15 @@ Divergence is measured as the maximum percentage deviation from the median acros
 Formula: `max(|vi - median| / median * 100)` for each coder value `vi`.
 
 ### loc_divergence_pct
-Value: 25
+Value: 15
 Description: Max allowed % divergence in total lines of code (non-blank, non-comment). High divergence here suggests scope ambiguity in the high-level spec.
 
 ### class_count_divergence_pct
-Value: 40
+Value: 20
 Description: Max allowed % divergence in number of classes or equivalent modules. Maps to component definition ambiguity in the tech spec.
 
 ### method_count_divergence_pct
-Value: 35
+Value: 20
 Description: Max allowed % divergence in total number of methods or functions. Maps to interface/API surface ambiguity.
 
 ---
@@ -39,11 +39,11 @@ Description: Max allowed % divergence in total number of methods or functions. M
 ## Behavioral Thresholds
 
 ### cyclomatic_complexity_divergence_pct
-Value: 50
+Value: 20
 Description: Max allowed % divergence in mean cyclomatic complexity per function across implementations. High divergence indicates algorithmic ambiguity in the tech spec — pseudocode needs more detail.
 
 ### api_surface_similarity_pct
-Value: 70
+Value: 90
 Description: Minimum % Jaccard similarity required in public API surface (function/method/class names). Measured using AST for Python (deterministic, follows public/private convention) and visibility keywords for typed languages. Below this threshold means coders are building fundamentally different interfaces — a strong signal for tech spec disambiguation.
 
 ---
@@ -51,7 +51,7 @@ Description: Minimum % Jaccard similarity required in public API surface (functi
 ## Interface Thresholds
 
 ### ui_text_similarity_pct
-Value: 70
+Value: 100
 Description: Minimum % Jaccard similarity required in user-facing UI text strings (CLI command names, error messages, success messages, usage hints). Measured by extracting string literals from source code using AST (Python) or regex (other languages), filtering for CLI-facing patterns, then comparing normalized strings across coders. For text-based CLI apps this measures whether coders implemented the same user-visible interface contract. For components with actual UI, this measures layout and content similarity.
 
 ---

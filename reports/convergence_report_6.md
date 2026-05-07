@@ -1,255 +1,153 @@
 # Convergence Report — Iteration 6
-Generated: 2026-03-25T05:52:53Z
+Generated: 2026-05-03T03:40:26Z
 
 ## Summary
 - Overall convergence: FAIL ❌
-- Dimensions failed: ui_text_similarity_pct
-- Dimensions passed: loc_divergence_pct, class_count_divergence_pct, method_count_divergence_pct, cyclomatic_complexity_divergence_pct, api_surface_similarity_pct
+- Build/test compliance: 3/3 coders — all pass
+- Dimensions failed: loc_divergence_pct, method_count_divergence_pct, ui_text_similarity_pct
+- Dimensions passed: class_count_divergence_pct, cyclomatic_complexity_divergence_pct, api_surface_similarity_pct
+
+## Build & Test Results
+
+| Coder | Build | Unit Tests | Smoke Tests |
+|-------|-------|------------|-------------|
+| coder-1 | ✅ `go build -o build/expense-tracker-bin ./cmd/expense-tracker/` | ✅ (0 tests) | ✅ |
+| coder-2 | ✅ `go build -o build/expense-tracker-bin ./cmd/expense-tracker/` | ✅ (0 tests) | ✅ |
+| coder-3 | ✅ `go build -o build/expense-tracker-bin ./cmd/expense-tracker/` | ✅ (0 tests) | ✅ |
+
+## UI Text Measurement Method
+  - coder-1: sandbox (go, 0 cmd errors)
+  - coder-2: sandbox (go, 0 cmd errors)
+  - coder-3: sandbox (go, 0 cmd errors)
 
 ## Metrics Table
 
 | Dimension | Coder-1 | Coder-2 | Coder-3 | Median | Divergence/Similarity | Threshold | Status |
 |-----------|---------|---------|---------|--------|----------------------|-----------|--------|
-| LOC | 534 | 565 | 545 | 545 | 3.7% | 25% | ✅ PASS |
-| Class Count | 17 | 17 | 13 | 17 | 23.5% | 40% | ✅ PASS |
-| Method Count | 39 | 36 | 37 | 37 | 5.4% | 35% | ✅ PASS |
-| Mean Cyclomatic Complexity | 2.9 | 3.2 | 3.4 | 3.2 | 10.1% | 50% | ✅ PASS |
-| API Surface Similarity % | — | — | — | — | 80.2% | 70% | ✅ PASS |
-| UI Text Similarity % | — | — | — | — | 62.3% | 70% | ❌ FAIL |
+| LOC | 862 | 610 | 616 | 616 | 39.9% | 15% | ❌ FAIL |
+| Class Count | 15 | 15 | 15 | 15 | 0.0% | 20% | ✅ PASS |
+| Method Count | 46 | 29 | 32 | 32 | 43.8% | 20% | ❌ FAIL |
+| Mean Cyclomatic Complexity | 4.0 | 3.8 | 3.9 | 3.9 | 4.3% | 20% | ✅ PASS |
+| API Surface Similarity % | — | — | — | — | 98.0% | 90% | ✅ PASS |
+| UI Text Similarity % | — | — | — | — | 94.9% | 100% | ❌ FAIL |
 
 <!-- Qualitative analysis added by Comparator Agent below this line -->
 
-## Summary
-- Overall convergence: FAIL
-- Dimensions failed: ui_text_similarity_pct
-- Dimensions passed: loc_divergence_pct, class_count_divergence_pct, method_count_divergence_pct, cyclomatic_complexity_divergence_pct, api_surface_similarity_pct
-- Recommendation: RE-ENTER: tech_spec
-
----
-
 ## Structural Analysis
 
-All structural dimensions pass comfortably. LOC divergence is just 3.7% (threshold: 25%), reflecting near-identical scope interpretation across all three coders. Method count divergence is 5.4% (threshold: 35%), and class count divergence is 23.5% (threshold: 40%). The class count gap traces directly to Coder-3's handler design: Coder-3 implemented handlers as module-level functions (`handle_add`, `handle_list`, `handle_remove`, `handle_summary`) rather than as classes (`AddHandler`, `RemoveHandler`, `ListHandler`, `SummaryHandler`), producing 13 classes vs 17 for Coders 1 and 2. This is a legitimate structural variation permitted by the tech spec's interface definitions, which describe handler behavior but do not mandate class-based implementation. It does not affect functional equivalence and is not spec-driven divergence.
+LOC divergence remains the most persistent structural failure in iteration 6. Coder-1 produces 862 non-blank, non-comment lines of code — 41% more than coder-2 (610) and coder-3 (616), which are closely aligned with each other. The excess in coder-1 is concentrated in two modules: `storage/storage.go` (299 lines vs 206/223) and `algorithms/algorithms.go` (225 lines vs 126/159). The extra functions in these modules are exclusively private helpers — `validateStorageFile`, `splitOnDot`, `isDigits`, `stringToInt64` in storage; `isDigits`, `parseDigits`, `extractYearMonth`, `parseInt4`, `parseInt2` in algorithms — none of which appear in the other coders. These are legitimate decomposition choices but inflate function count and LOC without changing the public API.
 
-All three coders used identical module layouts (10 source modules + 6 test files), identical file names, and identical technology choices (Python stdlib: decimal, json, dataclasses, unittest). No technology-driven divergence exists.
+Method count divergence follows directly from this pattern. Coder-1 has 46 total functions vs 29 (coder-2) and 32 (coder-3), a 43.8% divergence against the 20% threshold. The extra 14–17 functions over coder-2 are all private helpers. Notably, coder-1 also includes an exported `StoragePath()` method on `*Storage` not present in coder-2 or coder-3.
 
----
+Class count is now perfectly converged (15/15/15) for the first time in the pipeline, and cyclomatic complexity divergence is very low at 4.3%, reflecting that all coders have implemented equivalent logical branching. The structural problem is exclusively a volume/decomposition discrepancy in coder-1, not a logical or architectural one.
 
 ## Behavioral Analysis
 
-Cyclomatic complexity divergence is 10.1% (threshold: 50%), well within bounds. Coder-1 reports a mean complexity of 2.9, Coder-2 3.2, and Coder-3 3.4. The spread is narrow. The slightly higher complexity in Coder-3 likely reflects the extra conditional branch in its CLI entry point (checking whether a ParseError message starts with "Usage:" before deciding whether to apply `format_error`). Coder-3 reported this as Ambiguity 1 in its notes. Coders 1 and 2 did not encounter this ambiguity in the same way, suggesting they applied `format_error` uniformly to all ParseErrors. This is a legitimate interpretive difference that does not rise to the level of spec-driven divergence — it reflects a minor ambiguity in the `cross-cutting.md` error output rules that has not caused measurable complexity divergence beyond normal variance.
-
-No algorithm-level complexity differences were observed (ALG-001 through ALG-004 are all implemented consistently across coders).
-
----
+Mean cyclomatic complexity across coders is 4.04 (coder-1), 3.83 (coder-2), and 3.88 (coder-3) — a divergence of only 4.3%, comfortably below the 20% threshold. All three coders have achieved equivalent algorithmic complexity, indicating that conditional branching in business logic (amount validation, ID generation, monthly grouping) is handled in the same way. The slightly higher complexity in coder-1 is consistent with its use of additional private helper functions that each carry their own branch structure (e.g., `parseDigits`, `extractYearMonth`, `parseInt4`), but these do not materially change the behavioral profile.
 
 ## API Surface Comparison
 
-API surface Jaccard similarity is 80.2% (threshold: 70%), passing. The main differences are three functions present in Coder-1 that are absent from Coders 2 and 3 (`create_storage`, `filename`, `storage_dir`), and three handler function names present in Coder-3 that are absent from Coders 1 and 2 (`handle_add`, `handle_list`, `handle_remove`, `handle_summary` — though `handle_summary` is named differently, these correspond to the handler classes in Coders 1/2).
-
 | Function/Method Name | Coder-1 | Coder-2 | Coder-3 | In Spec? |
 |---------------------|---------|---------|---------|----------|
-| AddArguments | ✓ | ✓ | ✓ | DS-003 |
-| AddHandler | ✓ | ✓ | ✗ | components.md (class-based) |
-| AppError | ✓ | ✓ | ✓ | cross-cutting.md |
-| ExpenseRecord | ✓ | ✓ | ✓ | DS-001 |
-| HelpArguments | ✓ | ✓ | ✓ | DS-003 |
-| ListArguments | ✓ | ✓ | ✓ | DS-003 |
-| ListHandler | ✓ | ✓ | ✗ | components.md (class-based) |
-| MonthlySummaryRecord | ✓ | ✓ | ✓ | DS-002 |
-| ParseError | ✓ | ✓ | ✓ | cross-cutting.md |
-| ParsedCommand | ✓ | ✓ | ✓ | DS-003 |
-| RemoveArguments | ✓ | ✓ | ✓ | DS-003 |
-| RemoveHandler | ✓ | ✓ | ✗ | components.md (class-based) |
-| StorageConfig | ✓ | ✓ | ✓ | DS-004 |
-| StorageError | ✓ | ✓ | ✓ | cross-cutting.md |
-| StorageLayer | ✓ | ✓ | ✓ | components.md |
-| SummaryArguments | ✓ | ✓ | ✓ | DS-003 |
-| SummaryHandler | ✓ | ✓ | ✗ | components.md (class-based) |
-| compute_monthly_summary | ✓ | ✓ | ✓ | ALG-003 |
-| create_storage | ✓ | ✗ | ✗ | Not in spec |
-| execute | ✓ | ✓ | ✗ | api-surface.md handler interface |
-| filename | ✓ | ✗ | ✗ | DS-004 field (Coder-1 exposed as public) |
-| format_add_success | ✓ | ✓ | ✓ | api-surface.md |
-| format_empty | ✓ | ✓ | ✓ | api-surface.md |
-| format_error | ✓ | ✓ | ✓ | api-surface.md |
-| format_expense_list | ✓ | ✓ | ✓ | api-surface.md |
-| format_monthly_summary | ✓ | ✓ | ✓ | api-surface.md |
-| format_remove_success | ✓ | ✓ | ✓ | api-surface.md |
-| generate_next_id | ✓ | ✓ | ✓ | ALG-001 |
-| handle_add | ✗ | ✗ | ✓ | Coder-3 function-based handler |
-| handle_list | ✗ | ✗ | ✓ | Coder-3 function-based handler |
-| handle_remove | ✗ | ✗ | ✓ | Coder-3 function-based handler |
-| handle_summary | ✗ | ✗ | ✓ | Coder-3 function-based handler |
-| load | ✓ | ✓ | ✓ | StorageLayerInterface |
-| main | ✓ | ✓ | ✓ | CLI entry point |
-| next_id | ✓ | ✓ | ✓ | IDGeneratorInterface |
-| parse_amount | ✓ | ✓ | ✓ | ALG-002 |
-| parse_argv | ✓ | ✓ | ✓ | ArgumentParserInterface |
-| route | ✓ | ✓ | ✓ | CommandRouterInterface |
-| save | ✓ | ✓ | ✓ | StorageLayerInterface |
-| storage_dir | ✓ | ✗ | ✗ | DS-004 field (Coder-1 exposed as public) |
-| storage_file | ✓ | ✓ | ✓ | DS-004 property |
-| usage | ✓ | ✓ | ✓ | ArgumentParserInterface |
+| AddArguments | ✅ | ✅ | ✅ | Yes |
+| AddExpense | ✅ | ✅ | ✅ | Yes |
+| AppError | ✅ | ✅ | ✅ | Yes |
+| ComputeMonthlySummary | ✅ | ✅ | ✅ | Yes |
+| Error | ✅ | ✅ | ✅ | Yes |
+| ExpenseRecord | ✅ | ✅ | ✅ | Yes |
+| FormatAddSuccess | ✅ | ✅ | ✅ | Yes |
+| FormatEmpty | ✅ | ✅ | ✅ | Yes |
+| FormatError | ✅ | ✅ | ✅ | Yes |
+| FormatExpenseList | ✅ | ✅ | ✅ | Yes |
+| FormatMonthlySummary | ✅ | ✅ | ✅ | Yes |
+| FormatRemoveSuccess | ✅ | ✅ | ✅ | Yes |
+| GenerateNextID | ✅ | ✅ | ✅ | Yes |
+| HelpArguments | ✅ | ✅ | ✅ | Yes |
+| ListArguments | ✅ | ✅ | ✅ | Yes |
+| ListExpenses | ✅ | ✅ | ✅ | Yes |
+| Load | ✅ | ✅ | ✅ | Yes |
+| MonthlySummaryRecord | ✅ | ✅ | ✅ | Yes |
+| NewStorage | ✅ | ✅ | ✅ | Yes |
+| NewStorageAt | ✅ | ✅ | ✅ | Yes |
+| NextID | ✅ | ✅ | ✅ | Yes |
+| ParseAmount | ✅ | ✅ | ✅ | Yes |
+| ParseArgv | ✅ | ✅ | ✅ | Yes |
+| ParseError | ✅ | ✅ | ✅ | Yes |
+| ParsedCommand | ✅ | ✅ | ✅ | Yes |
+| RemoveArguments | ✅ | ✅ | ✅ | Yes |
+| RemoveExpense | ✅ | ✅ | ✅ | Yes |
+| Route | ✅ | ✅ | ✅ | Yes |
+| Save | ✅ | ✅ | ✅ | Yes |
+| Storage | ✅ | ✅ | ✅ | Yes |
+| StorageError | ✅ | ✅ | ✅ | Yes |
+| StoragePath | ✅ | ❌ | ❌ | No |
+| SummarizeExpenses | ✅ | ✅ | ✅ | Yes |
+| SummaryArguments | ✅ | ✅ | ✅ | Yes |
 
-The API surface divergence is technology-driven (class-based vs function-based handler design) and is not indicative of spec ambiguity. The handler class names (`AddHandler`, `RemoveHandler`, etc.) are defined in `components.md`, but the spec does not explicitly require them to be classes — it describes them as "components." Coder-3 implemented the same behavior as top-level functions. This is a valid interpretation that falls within the 80.2% similarity already above threshold.
-
----
+API surface similarity is 98.0%, just above the 90% threshold. The only divergence is `StoragePath()` — an exported getter method on `*Storage` that coder-1 adds but coder-2 and coder-3 do not. This method is not required by the spec's `api-surface.md` and represents a voluntary addition. Its absence from coder-2 and coder-3 is correct; its presence in coder-1 is a minor surplus. At 98.0% this dimension still passes.
 
 ## UI Text Comparison
 
-UI text Jaccard similarity is 62.3%, failing the 70% threshold. This is the sixth consecutive iteration where `ui_text_similarity_pct` fails, and it persists despite previous spec refinements. The root cause has shifted across iterations: earlier failures were due to broad message wording disagreements; in this iteration the failures are concentrated in three specific categories.
-
-**Category 1: Granular storage error messages vs. single generic message**
-
-Coder-1 defines five distinct storage error strings for different failure modes:
-- `"storage file contains invalid expense record."`
-- `"storage file contains invalid expense record:"`
-- `"storage file has invalid expenses field."`
-- `"storage file has invalid last_id field."`
-- `"storage file has invalid structure."`
-
-Coders 2 and 3 both use a single generic message:
-- `"storage file contains invalid data:"`
-
-The spec (cross-cutting.md and api-surface.md) defines `StorageError` but does not prescribe the exact message strings for the different JSON validation failure modes. Coder-1 extrapolated specific messages for each validation check; Coders 2 and 3 chose a single parameterized form. This is a spec omission: the exact error message text for each storage validation failure is undefined.
-
-**Category 2: Unknown command error suffix wording**
-
-Coder-2 produces: `"'. run 'expense-tracker help' for usage."`
-Coder-3 produces: `"'. run 'expense-tracker help' for available commands."`
-Coder-1 produces no such string (uses a different error path for unknown commands).
-
-The spec (api-surface.md) specifies that unknown commands produce an error, but does not define the exact suffix text. "For usage" vs "for available commands" is an arbitrary wording choice made independently by each coder.
-
-**Category 3: Internal error messages (Coder-2 only)**
-
-Coder-2 emits three "internal error:" strings not present in Coders 1 or 3:
-- `"internal error: unexpected argument type for add."`
-- `"internal error: unexpected argument type for remove."`
-- `"internal error: unrecognized command '"`
-
-These are defensive runtime checks in Coder-2's router that handle impossible argument type mismatches. The spec does not mandate or prohibit such internal safety guards, but it does not define their message text, so they appear as unique strings to the comparator.
-
-**Category 4: Docstrings captured as UI text (noise)**
-
-Some strings extracted by the comparator are Python docstrings rather than true user-facing messages:
-- Coder-1: `"return confirmation string for a removed record."` (docstring fragment)
-- Coder-2: `"return success confirmation for a newly added record."`, `"return success confirmation for a removed record."` (docstrings)
-- Coder-3: `"execute the remove command.\n\n    returns a formatted confirmation string..."` (full docstring)
-
-These are not user-facing strings and should not affect the similarity score. However, they are being matched by the comparator's CLI message pattern heuristics because they contain trigger words ("confirmation", "returns"). This is a measurement artifact that inflates the apparent divergence by introducing unique strings to each coder's set.
-
 | Message | Coder-1 | Coder-2 | Coder-3 | Spec-Defined? |
 |---------|---------|---------|---------|---------------|
-| `"usage: expense-tracker <command> [arguments]\n\ncommands:..."` (full help text) | ✓ | ✓ | ✓ | api-surface.md |
-| `"usage: expense-tracker add <description> <amount>"` | ✓ | ✓ | ✓ | api-surface.md |
-| `"usage: expense-tracker remove <id>"` | ✓ | ✓ | ✓ | api-surface.md |
-| `"expense added successfully (id:"` | ✓ | ✓ | ✓ | api-surface.md |
-| `"no expenses recorded."` | ✓ | ✓ | ✓ | api-surface.md |
-| `"no expense with id"` | ✓ | ✓ | ✓ | api-surface.md |
-| `"removed successfully."` | ✓ | ✓ | ✓ | api-surface.md |
-| `"no expense data to summarize."` | ✓ | ✓ | ✓ | api-surface.md |
-| `"amount must be a number (e.g., {N}.{N} or {N})."` | ✓ | ✓ | ✓ | api-surface.md |
-| `"amount must be greater than zero."` | ✓ | ✓ | ✓ | api-surface.md |
-| `"description must not be empty."` | ✓ | ✓ | ✓ | api-surface.md |
-| `"id must be a positive integer."` | ✓ | ✓ | ✓ | api-surface.md |
-| `"error:"` | ✓ | ✓ | ✓ | api-surface.md |
-| `"unexpected error:"` | ✓ | ✓ | ✓ | api-surface.md |
-| `"usage:"` | ✓ | ✓ | ✓ | api-surface.md |
-| `"expense-tracker"` | ✓ | ✓ | ✓ | api-surface.md |
-| `".expense-tracker"` | ✓ | ✓ | ✓ | DS-005 (storage dir name) |
-| `"storage file contains invalid data:"` | ✗ | ✓ | ✓ | Not spec-defined (generic form) |
-| `"storage file contains invalid expense record."` | ✓ | ✗ | ✗ | Not spec-defined (specific form) |
-| `"storage file contains invalid expense record:"` | ✓ | ✗ | ✗ | Not spec-defined (specific form) |
-| `"storage file has invalid expenses field."` | ✓ | ✗ | ✗ | Not spec-defined (specific form) |
-| `"storage file has invalid last_id field."` | ✓ | ✗ | ✗ | Not spec-defined (specific form) |
-| `"storage file has invalid structure."` | ✓ | ✗ | ✗ | Not spec-defined (specific form) |
-| `"'. run 'expense-tracker help' for usage."` | ✗ | ✓ | ✗ | Not spec-defined |
-| `"'. run 'expense-tracker help' for available commands."` | ✗ | ✗ | ✓ | Not spec-defined |
-| `"internal error: unexpected argument type for add."` | ✗ | ✓ | ✗ | Not spec-defined |
-| `"internal error: unexpected argument type for remove."` | ✗ | ✓ | ✗ | Not spec-defined |
-| `"internal error: unrecognized command '"` | ✗ | ✓ | ✗ | Not spec-defined |
-| `"usage: expense-tracker <command> [arguments]"` (short form) | ✓ | ✗ | ✗ | Not spec-defined (Coder-1 only) |
-| Docstring fragments (various) | ✓ | ✓ | ✓ | Not user-facing (noise) |
+| `Error: no expense with ID {N} found.` | ✅ | ✅ | ❌ | Yes — `api-surface.md` remove error |
+| `no expense with ID {N} found.` | ❌ | ❌ | ✅ | No — missing "Error: " prefix |
+| `Commands:` | ✅ | ✅ | ✅ | Yes |
+| `Error: ID must be a positive integer.` | ✅ | ✅ | ✅ | Yes |
+| `Error: amount must be a number (e.g., {N} or {N}).` | ✅ | ✅ | ✅ | Yes |
+| `Error: amount must be greater than zero.` | ✅ | ✅ | ✅ | Yes |
+| `Error: amount must have at most two decimal places.` | ✅ | ✅ | ✅ | Yes |
+| `Error: description must not be empty.` | ✅ | ✅ | ✅ | Yes |
+| `Error: unknown command 'unknowncmd'. Run 'expense-tracker help' for usage.` | ✅ | ✅ | ✅ | Yes |
+| `Expense added successfully (ID: {N})` | ✅ | ✅ | ✅ | Yes |
+| `Expense {N} removed successfully.` | ✅ | ✅ | ✅ | Yes |
+| `ID Date Description Amount` | ✅ | ✅ | ✅ | Yes |
+| `Month Year Total` | ✅ | ✅ | ✅ | Yes |
+| `No expense data to summarize.` | ✅ | ✅ | ✅ | Yes |
+| `No expenses recorded.` | ✅ | ✅ | ✅ | Yes |
+| `Usage: expense-tracker <command> [arguments]` | ✅ | ✅ | ✅ | Yes |
+| All command usage lines | ✅ | ✅ | ✅ | Yes |
 
----
+The sole UI text failure is in coder-3: the "not found" error for `remove` is emitted as `"no expense with ID %d found."` without the `"Error: "` prefix that the spec mandates and that coder-1 and coder-2 produce. Coder-3's implementation notes confirm this was a deliberate choice based on `fmt.Sprintf` assembly, but the spec's `api-surface.md` Error outputs section for `remove` specifies `"Error: no expense with ID <id> found."`. This single string mismatch drops UI text similarity from 100% to 94.9%, which fails the 100% threshold.
 
 ## Self-Reported Ambiguities Cross-Reference
 
 | Ambiguity | Coder-1 | Coder-2 | Coder-3 | Measured Impact |
 |-----------|---------|---------|---------|-----------------|
-| Error types must inherit from Exception (not BaseException) | Yes | Yes | Yes (implied) | No divergence — all three made identical decision |
-| StorageConfig placement (models.py vs storage.py) | Yes (chose storage.py) | Yes (chose models.py with lazy import) | Yes (chose models.py with @property) | api_surface: StorageConfig present in all 3; minor implementation difference, no measurement impact |
-| Help text output stream (stdout vs stderr) | Yes | No | No | No divergence — all three wrote to stdout |
-| format_expense_list with empty input | Yes | Yes | No | No divergence — all three defensively handle it |
-| ParseError prefix handling ("Usage:" vs "Error: " prefix) | No | No | Yes | cyclomatic_complexity: Coder-3 has extra branch; borderline but within threshold |
-| Description vs amount validation order in _parse_add | No | No | Yes | No measurable impact |
-| Column width strategy for tables | No | No | Yes | No measurable impact (Coder-3 dynamic, others fixed) |
-| Storage validation error message granularity | No | No | No | ui_text_similarity: -7% estimated impact (main driver) |
-| Unknown command error suffix wording | No | No | No | ui_text_similarity: -4% estimated impact |
-| Internal defensive error messages | No | No | No | ui_text_similarity: -3% estimated impact (Coder-2 only) |
-
-Notably, the three largest contributors to `ui_text_similarity` failure are ambiguities that no coder self-reported. This indicates the spec does not make these message requirements salient enough — coders made independent creative decisions without recognizing they were in underspecified territory.
-
----
+| FormatExpenseList empty state (formatter vs handler) | Formatter handles it (FormatExpenseList returns empty msg) | Not explicitly noted; formatter returns empty msg | Not noted; formatter returns empty msg | No divergence — all three converged on formatter handling empty state |
+| FormatMonthlySummary empty state | Formatter handles it | Not noted | Not noted | No divergence — all three aligned |
+| Error output routing (stdout vs stderr) | Handler output to io.Writer (stdout); parse errors to stderr | Not noted as ambiguity | Not noted as ambiguity | No measured impact — smoke tests pass, no stderr divergence detected |
+| Amount validation order (absent/whitespace) | Documented; ParseAmount("") -> number format error | Documented; validates in parser AND handler | Not noted | No divergence in measured output |
+| Negative amount error message | Not noted | Documented — parse succeeds then `cents <= 0` check triggers "greater than zero" | Coder-3: `-` char rejected by character validator → "must be a number" | Minor behavior divergence in negative amount path; not captured by smoke tests |
+| `remove` not-found error prefix | `"Error: no expense with ID..."` (spec-compliant) | `"Error: no expense with ID..."` (spec-compliant) | `"no expense with ID..."` (missing prefix) | **UI text similarity failure** — the primary remaining blocker |
 
 ## Root Cause Analysis
 
-The sole failing dimension is `ui_text_similarity_pct` at 62.3% vs the 70% threshold. This is the sixth consecutive iteration where this dimension fails. The current failure breaks down into three separable root causes:
+**loc_divergence_pct (39.9%, threshold 15%):** Coder-1 is the sole outlier. Its excess LOC are entirely private helper functions that decompose internal logic further than the other two coders: `validateStorageFile` (40 lines), `splitOnDot`/`isDigits`/`stringToInt64` (30+ lines combined), `parseDigits`/`extractYearMonth`/`parseInt4`/`parseInt2` (~50 lines combined). These decomposition choices are not mandated nor prohibited by the spec. The spec section `algorithms.md` specifies pseudocode for `ParseAmount` but does not prescribe the number or naming of private helpers. Without an explicit constraint on helper decomposition, coders diverge on how granular to make private implementations.
 
-**Root Cause 1: Storage validation error message text is undefined (highest impact)**
+**method_count_divergence_pct (43.8%, threshold 20%):** This is a direct consequence of the same root cause as LOC — coder-1's richer private helper decomposition inflates its function count by 14–17 over coder-2/3. Additionally, coder-1 exports `StoragePath()` which the spec does not require.
 
-The `cross-cutting.md` error handling section and `api-surface.md` specify that `StorageError` is raised when the JSON file is malformed, but define no exact message strings for the various JSON validation failure modes (invalid structure, wrong type for `expenses` field, invalid `last_id`, invalid individual records). Coder-1 invented five specific messages; Coders 2 and 3 used one generic message with a dynamic suffix. Neither approach is wrong because neither is specified.
-
-Estimated contribution to similarity gap: approximately 5–8 percentage points.
-
-**Root Cause 2: Unknown command error message format is undefined (medium impact)**
-
-The spec defines that an unknown command produces an error, but does not define the trailing hint suffix ("run 'expense-tracker help' for usage" vs "run 'expense-tracker help' for available commands" vs no suffix). Each coder made a different choice. Coder-1 also used a different error path entirely for unknown commands.
-
-Estimated contribution to similarity gap: approximately 3–5 percentage points.
-
-**Root Cause 3: Internal defensive error messages not prohibited (low impact)**
-
-Coder-2 added three "internal error:" messages for defensive runtime assertions in the router. The spec does not prohibit additional internal messages, so Coder-2 was not non-compliant — but these unique strings widen the divergence gap.
-
-Estimated contribution to similarity gap: approximately 2–3 percentage points.
-
-**Root Cause 4: Docstring extraction noise (structural measurement issue)**
-
-The comparator's CLI pattern heuristics are matching Python docstrings that contain words like "confirmation," "returns," and "successfully." These are not user-facing strings. They appear uniquely per coder because each coder wrote different docstrings. This inflates measured divergence without reflecting any real user-visible difference.
-
-Estimated contribution to similarity gap: approximately 2–4 percentage points.
-
----
+**ui_text_similarity_pct (94.9%, threshold 100%):** Coder-3 omits the `"Error: "` prefix in the remove not-found message. The spec's `api-surface.md` specifies the exact string `"Error: no expense with ID <id> found."` in the Error outputs section for the `remove` command handler. Coder-3 notes: "The `remove` not-found error message is assembled in one step via `fmt.Sprintf`" — the implementation apparently formats the string without the `Error: ` prefix, yielding `"no expense with ID %d found."` as the `AppError.Message` value.
 
 ## Recommended Spec Clarifications
 
-### Clarification 1: Define exact StorageError message strings for each validation failure
-- Affects dimension: ui_text_similarity_pct
-- Spec location: api-surface.md — StorageLayer section; cross-cutting.md — Error Handling Strategy
-- Observed divergence: Coder-1 produces 5 specific error messages (`"storage file has invalid structure."`, `"storage file has invalid last_id field."`, `"storage file has invalid expenses field."`, `"storage file contains invalid expense record."`, `"storage file contains invalid expense record: {detail}"`); Coders 2 and 3 produce one generic message (`"storage file contains invalid data: {detail}"`).
-- Required clarification: In `api-surface.md`, add a new subsection under `StorageLayer` titled "StorageError Message Strings." Define exactly one required message format for all JSON validation failures: `"storage file contains invalid data: {detail}"` where `{detail}` is the specific problem description. Explicitly prohibit multiple separate message strings for individual field validation failures. State: "All StorageError instances raised during load() MUST use the message format: `storage file contains invalid data: {detail}`. Do not define separate messages per field."
-- Do not change: The requirement that StorageError is raised (not returned) and caught by the CLI Entry Point; the existing `load()` and `save()` interface definitions.
+### Clarification 1: Mandate exact remove not-found error message string including "Error: " prefix
+- Affects dimension: `ui_text_similarity_pct`
+- Spec location: `specs/tech-spec/api-surface.md` — RemoveExpense handler, Error outputs
+- Observed divergence: Coder-1 and coder-2 emit `"Error: no expense with ID <id> found."`. Coder-3 emits `"no expense with ID <id> found."` (missing `"Error: "` prefix).
+- Required clarification: In `api-surface.md`, the RemoveExpense error output must be stated verbatim: `"Error: no expense with ID <id> found."` — the `"Error: "` prefix is mandatory and must not be omitted. The `AppError.Message` field must be set to `"no expense with ID <id> found."` but the displayed output via `FormatError` must prepend `"Error: "`.
+- Do not change: The phrase `"no expense with ID <id> found."` — only the prefix needs clarification.
 
-### Clarification 2: Define the exact unknown command error message format
-- Affects dimension: ui_text_similarity_pct
-- Spec location: api-surface.md — CLI Entry Point error outputs section
-- Observed divergence: Coder-1 uses a path that does not produce a hint suffix; Coder-2 appends `"'. run 'expense-tracker help' for usage."`; Coder-3 appends `"'. run 'expense-tracker help' for available commands."`.
-- Required clarification: In `api-surface.md`, under "Error Outputs," add: "When an unrecognized command is given, the CLI Entry Point MUST output exactly: `Error: unknown command '{command}'. Run 'expense-tracker help' for usage.` where `{command}` is the unrecognized command string. No other format is permitted." Specify whether this goes to stdout or stderr (consistent with all other errors: stderr).
-- Do not change: The `parse_argv` function's responsibility for raising ParseError on unknown commands; the general error output routing through `format_error`.
+### Clarification 2: Mandate a maximum number of private (unexported) functions per package to constrain LOC divergence
+- Affects dimension: `loc_divergence_pct`, `method_count_divergence_pct`
+- Spec location: `specs/tech-spec/algorithms.md` and `specs/tech-spec/components.md`
+- Observed divergence: Coder-1 implements 8 private helpers in `algorithms.go` alone (`isDigits`, `parseDigits`, `extractYearMonth`, `parseInt4`, `parseInt2`, `monthNumberToLabel`) and 5 private helpers in `storage.go` (`validateStorageFile`, `atomicWrite`, `splitOnDot`, `isDigits`, `stringToInt64`), versus 0–1 private helpers in coder-2 and coder-3 for the same packages.
+- Required clarification: The spec must explicitly state that `algorithms.go` should implement `ParseAmount` as a single function without private numeric-parsing helpers (standard library `strconv` functions may be used), and that `storage.go` should not add a `validateStorageFile` validation helper beyond what is needed for the atomic-write sequence. Permitted private helpers in storage: `defaultStoragePath`, `formatAmountString/centsToString`, `parseAmountString/stringToCents`, and `atomicWrite/randomSuffix`.
+- Do not change: The three exported functions in `algorithms.go` (GenerateNextID, ParseAmount, ComputeMonthlySummary) and their signatures.
 
-### Clarification 3: Prohibit internal defensive error messages not defined in the spec
-- Affects dimension: ui_text_similarity_pct
-- Spec location: cross-cutting.md — Error Handling Strategy
-- Observed divergence: Coder-2 emits three "internal error:" messages (`"internal error: unexpected argument type for add."`, `"internal error: unexpected argument type for remove."`, `"internal error: unrecognized command '"`). These strings do not appear in Coders 1 or 3.
-- Required clarification: Add to `cross-cutting.md` under "Error Handling Strategy": "The only error messages that may be written to stdout or stderr are those explicitly defined in `api-surface.md`. Internal defensive assertions or type guards MUST use Python's `assert` statement (which is silent in production) or raise an exception that is caught by the CLI Entry Point's unexpected-error handler and emitted as `unexpected error: {detail}`. Coders MUST NOT add new user-visible error string literals not listed in api-surface.md."
-- Do not change: The existing `unexpected error:` handler pattern; the error hierarchy definitions.
-
-### Clarification 4: Exclude docstrings from UI text patterns in the spec
-- Affects dimension: ui_text_similarity_pct (measurement noise, not real divergence)
-- Spec location: api-surface.md — DisplayFormatterInterface docstring examples
-- Observed divergence: Each coder wrote different docstrings for formatter and handler functions. The comparator's pattern matcher is capturing these as UI text strings, introducing artificial divergence.
-- Required clarification: In `api-surface.md`, add an instruction to coders: "Function docstrings MUST NOT contain phrases that match CLI output patterns (e.g., do not write docstrings like 'return confirmation string for a removed record' — instead write 'return the formatted confirmation message'). Docstrings that happen to match CLI message patterns will be treated as UI text strings by the measurement tool." Alternatively, add to `cross-cutting.md`: "Docstrings for formatter and handler functions MUST begin with a verb in the imperative form followed by 'the' (e.g., 'Format the expense list as a column-aligned table.') and MUST NOT use words that match CLI output patterns such as 'confirmation', 'successfully', 'error', or 'usage'."
-- Do not change: The requirement to document public functions; the function signatures themselves.
+### Clarification 3: Explicitly prohibit exporting StoragePath() or any additional Storage methods not in the spec
+- Affects dimension: `api_surface_similarity_pct` (currently passing at 98% but close to boundary)
+- Spec location: `specs/tech-spec/api-surface.md` — Storage component
+- Observed divergence: Coder-1 exports `StoragePath() string` on `*Storage`. Coder-2 and coder-3 do not.
+- Required clarification: Add an explicit constraint to `api-surface.md` stating that `*Storage` must expose exactly `NewStorage()`, `NewStorageAt(path string)`, `Load()`, and `Save()` — no additional exported methods. If the storage path is needed for testing, use `NewStorageAt` with a known path.
+- Do not change: The existing four exported Storage functions and their signatures.

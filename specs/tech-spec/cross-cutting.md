@@ -41,6 +41,8 @@
 
 **Prohibition on non-spec defensive messages:** Implementations MUST NOT emit any error string that is not defined in this spec. Defensive runtime checks for conditions that are structurally impossible (e.g., impossible argument type after parsing, unreachable router branches) MUST be implemented using the language's standard assertion or panic mechanism — NOT as user-facing error messages with custom text. Any assertion failure that propagates to the user is caught by the unexpected-error handler and printed as `Unexpected error: <message>` — this is acceptable for unreachable code paths. Implementations MUST NOT define strings of the form `"internal error: ..."` or any string not present in the Mandatory Message Constants blocks in `api-surface.md`.
 
+**Mandatory — `Error:` prefix scope:** The `Error: ` prefix (as produced by `FormatError`) applies ONLY to validation error messages, not-found errors, storage errors, and unknown-command errors. It MUST NOT be prepended to usage hint strings. Usage hints (lines beginning with `Usage: expense-tracker`) are written to stderr as-is, without any prefix modification. `FormatError` MUST NOT be called with a usage hint string as its argument.
+
 **Fail-safe for data integrity:** Any error during a write operation (see ALG-004) must leave the previous data file intact. A command must never report success if the persistence step failed.
 
 **No silent failures:** Every error condition that reaches the user must produce at least one line of output to stderr and a non-zero exit code. Blank output on error is prohibited.

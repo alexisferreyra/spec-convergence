@@ -1,105 +1,82 @@
-# Tech Spec Feedback — Iteration 5 → 6
+# Tech Spec Feedback — Iteration 5
 
-Generated: 2026-03-25T04:53:41Z
+Generated: 2026-03-28T12:00:00Z
 Re-entry stage: tech_spec
-Failing dimension: ui_text_similarity_pct (54.3%, threshold 70%)
+Failing dimension: loc_divergence_pct (45.3% measured, ~33.7% true source divergence; threshold ≤15%)
 
 ---
 
 ## Summary
 
-All structural thresholds passed with substantial margin. Cyclomatic complexity and API surface also passed. The sole failing dimension is `ui_text_similarity_pct`. Two independent root causes drive the failure: (1) Coders 2 and 3 omit mandatory trailing periods on four validation error strings, and (2) all three coders write function docstrings containing CLI-keyword vocabulary that the comparator extracts as per-coder-unique UI strings. Two additional borderline API surface divergences are pre-emptively addressed to protect the `api_surface_similarity_pct` dimension (currently 88.5%, threshold 70%).
+All dimensions passed except `loc_divergence_pct`. All structural, behavioral, API surface, and UI text dimensions are within threshold. The LOC divergence is caused entirely by four tech-spec ambiguities that led coder-1 to write materially more code than coders 2 and 3. The high-level spec (functional requirements, actors, NFRs) does not need to change. Re-entering at tech_spec only.
 
-The Tech Spec Agent must apply the four clarifications below to `specs/tech-spec/api-surface.md` and `specs/tech-spec/cross-cutting.md`.
+The Tech Spec Agent must apply the four clarifications below to `specs/tech-spec/api-surface.md` and `specs/tech-spec/components.md`.
 
 ---
 
-## Clarification 1: Mandatory Message Constants with Trailing Periods
+## Clarification 1 — Route function signature: single io.Writer only (CRITICAL)
 
-**Affects dimension:** `ui_text_similarity_pct`
+**Affects dimension:** `loc_divergence_pct`
 **File to update:** `specs/tech-spec/api-surface.md`
-**Section:** Error message formatting policy
+**Section:** CommandRouterInterface
 
-**Root cause:** The spec states all error message strings must end with a period. Coders 2 and 3 nonetheless omit the trailing period on four validation error strings. Coder-1 is correct. The with-period and without-period forms are treated as distinct normalized strings by the Jaccard comparator, creating 8 non-matching strings in the union and depressing the similarity score by approximately 14 percentage points.
+**Root cause:** Coder-1 implemented `Route` with two `io.Writer` parameters (`w io.Writer, errW io.Writer`) — one for stdout and one for stderr. Coders 2 and 3 used a single `io.Writer`. This structural difference propagated into handlers, tests, and the CLI entry point, causing approximately 50–70 extra lines in coder-1.
 
-**Required fix:** Add a "Mandatory Message Constants" block directly into `api-surface.md`, immediately following the existing error message formatting policy. The block must state that coders MUST use these exact string literals, including the trailing period. The period is part of the message content and must appear in the string literal itself — it is not added later by a wrapper.
+**Required fix:** Clarify in the `CommandRouterInterface` section that the `Route` function MUST accept EXACTLY ONE `io.Writer` parameter. Its Go signature is:
 
-The following four strings are the spec-canonical validation error messages. They must be listed verbatim in the spec and all coders must copy them exactly:
-
-```
-"amount must be a number (e.g., 9.99 or 10)."   ← trailing period is mandatory
-"amount must be greater than zero."               ← trailing period is mandatory
-"description must not be empty."                  ← trailing period is mandatory
-"ID must be a positive integer."                  ← trailing period is mandatory (capital I and D in "ID")
+```go
+func Route(cmd models.ParsedCommand, store *storage.Storage, w io.Writer) error
 ```
 
-Note on capitalization: `ID` uses capital I and D. The lowercase form `id` is not permitted for this string.
+There is no second `errWriter` parameter. Error messages are written to the same `w io.Writer` that receives success output. The router calls `formatter.FormatError(msg)` and writes the result to `w` when a handler returns an error. The CLI entry point passes `os.Stdout` as `w`; it does NOT pass `os.Stderr` as a second writer to `Route`.
 
-The `Error: ` prefix is applied by `format_error` at output time and is not part of these string constants.
+Remove or update any language in `api-surface.md` or `components.md` that could be read as implying a dual-writer pattern. The single `io.Writer` on each handler (and on `Route`) is the only output channel from the routing layer.
 
 ---
 
-## Clarification 2: Strengthen Docstring Prohibition with Forbidden Keyword List
+## Clarification 2 — StorageConfig MUST NOT be exported (IMPORTANT)
 
-**Affects dimension:** `ui_text_similarity_pct`
-**File to update:** `specs/tech-spec/cross-cutting.md`
-**Section:** Documentation Standards — Prohibition on embedding user-facing message text in docstrings
+**Affects dimension:** `loc_divergence_pct`
+**File to update:** `specs/tech-spec/api-surface.md`, `specs/tech-spec/components.md`
+**Section:** StorageLayerInterface, Storage Layer component
 
-**Root cause:** Despite the explicit prohibition added in iteration 4, all three coders wrote function docstrings containing CLI-keyword phrases that the comparator's AST extractor flags as UI strings. Because the exact wording differs across coders, these produce per-coder-unique extracted strings that do not appear in any other coder's intersection:
+**Root cause:** Coder-1 exported a `StorageConfig` type from the storage package. Coders 2 and 3 kept storage configuration internal. The inconsistency caused divergent class counts and added approximately 20 lines in coder-1.
 
-- Coder-1: 4 extracted docstrings (from `handlers.py`, `parser.py`, `formatter.py`)
-- Coder-2: 1 extracted docstring (from `handlers.py`)
-- Coder-3: 3 extracted docstrings (from `parser.py`, `algorithms.py`, `handlers.py`)
-
-Examples of extracted phrases: "parse a list of CLI arguments", "parse and validate a monetary amount string", "remove an expense by ID", "summarizes expenses by month."
-
-**Required fix:** Add a specific forbidden keyword list to the docstring prohibition in `cross-cutting.md`. The prohibition must state:
-
-Functions in `parser.py`, `algorithms.py`, `handlers.py`, and `formatter.py` MUST NOT use any of the following words in their docstrings:
-
-```
-parse, validate, amount, expense, remove, summarize, invalid, must,
-recorded, successfully, error, usage
-```
-
-Use only generic computer-science vocabulary in docstrings for these functions. If the intended description would require any of the above words, omit the docstring body entirely and use only a one-word or two-word function summary. When in doubt, leave the docstring body empty rather than risk extracting a CLI-keyword phrase.
-
-Do not change: the requirement for public functions to have docstrings. Only the vocabulary within the docstring body is restricted.
+**Required fix:** Add an explicit prohibition to the `StorageLayerInterface` section of `api-surface.md`: the storage package MUST NOT export any type named `StorageConfig` (or any other configuration struct). Storage path configuration is an internal implementation detail. The only exported types from the storage package are `Storage` (struct) and `StorageError` (struct), as already mandated. Any configuration data needed to construct a `Storage` instance is passed as primitive parameters to `NewStorage()` and `NewStorageAt(path string)` — not via an exported config struct.
 
 ---
 
-## Clarification 3: Canonicalize Router Function Name to `route`
+## Clarification 3 — CommandArguments base type MUST NOT be exported (IMPORTANT)
 
-**Affects dimension:** `api_surface_similarity_pct` (currently PASSING at 88.5% — protect this margin)
+**Affects dimension:** `loc_divergence_pct`
 **File to update:** `specs/tech-spec/api-surface.md`
-**Section:** CommandRouterInterface / router.py
+**Section:** Models package exports
 
-**Root cause:** Coder-1 names the router function `dispatch`; Coders 2 and 3 name it `route`. The spec uses both terms interchangeably in prose. This divergence has persisted across multiple iterations.
+**Root cause:** Coder-1 exported a `CommandArguments` umbrella type (an interface or base struct) from the models package. Coders 2 and 3 did not. This extra export added to coder-1's class and method count.
 
-**Required fix:** Mandate `route` as the only permitted name for the public function in `router.py` that dispatches a `ParsedCommand` to its handler. Update the CommandRouterInterface section to specify:
-
-```
-def route(command: ParsedCommand, config: StorageConfig) -> tuple
-```
-
-Add an explicit prohibition statement: "The function MUST be named `route`. The name `dispatch` is not permitted."
-
-Do not change: the function's behavior, signature parameters, or return type.
+**Required fix:** Add an explicit prohibition to `api-surface.md`: the models package MUST NOT export any type named `CommandArguments` (or any other umbrella, union, or base type that groups the five per-command argument structs). The only exported argument types from the models package are the five concrete per-command structs: `AddArguments`, `RemoveArguments`, `ListArguments`, `SummaryArguments`, and `HelpArguments`. No base interface, embedded struct, or union type encompassing these five is permitted as an exported type.
 
 ---
 
-## Clarification 4: Canonicalize ID Generator Wrapper to `next_id`
+## Clarification 4 — No convenience Route wrapper shall be exported (IMPORTANT)
 
-**Affects dimension:** `api_surface_similarity_pct` (currently PASSING at 88.5% — protect this margin)
+**Affects dimension:** `loc_divergence_pct`, `api_surface_similarity_pct`
 **File to update:** `specs/tech-spec/api-surface.md`
-**Section:** IDGeneratorInterface / id_generator.py
+**Section:** CommandRouterInterface
 
-**Root cause:** Coders 1 and 3 expose the wrapper function as `next_id`; Coder-2 exposes it as `get_next_id`. The spec names the underlying algorithm `generate_next_id` but does not specify the wrapper function name.
+**Root cause:** Coder-2 added `RouteWithDefaults` and coder-3 added `RouteDefault` — independently invented convenience wrappers around `Route` that are not in the spec. They chose different names, causing an API surface split. Coder-1 correctly did not add any such wrapper.
 
-**Required fix:** Add to the IDGeneratorInterface section: "The public wrapper function in `id_generator.py` that delegates to `generate_next_id` MUST be named `next_id`. The name `get_next_id` is not permitted." Specify the signature:
+**Required fix:** Add the following prohibition to the `CommandRouterInterface` section of `api-surface.md`: the router package MUST export EXACTLY ONE public function: `Route`. No convenience wrapper function that supplies default writers (such as `RouteDefault`, `RouteWithDefaults`, `RouteToStdout`, or any other variant) shall be exported from the router package or from any other package. `Route` is the sole exported entry point of the router package. The CLI entry point calls `Route` directly, passing `os.Stdout` as the writer.
 
-```
-def next_id(records: List[ExpenseRecord], last_id: int) -> int
-```
+---
 
-Do not change: the delegation logic or the underlying `generate_next_id` function.
+## Summary of Required Tech Spec Changes
+
+| Clarification | File(s) to update | Root cause addressed |
+|---|---|---|
+| 1 — Route single io.Writer | `api-surface.md` (CommandRouterInterface) | Eliminates dual-writer pattern (~50–70 extra lines in coder-1) |
+| 2 — StorageConfig unexported | `api-surface.md`, `components.md` | Eliminates extra exported type (~20 extra lines in coder-1) |
+| 3 — CommandArguments unexported | `api-surface.md` | Eliminates umbrella type export in coder-1 |
+| 4 — No Route wrapper | `api-surface.md` (CommandRouterInterface) | Eliminates RouteDefault/RouteWithDefaults split between coders 2 and 3 |
+
+These four clarifications address all identified root causes of the LOC divergence. No changes to the high-level spec are needed.

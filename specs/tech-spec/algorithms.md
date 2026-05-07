@@ -69,6 +69,8 @@ Edge cases:
 - Input "0.00": rejected — must be greater than zero.
 - Input "abc": rejected — not parseable as a number.
 
+**Mandatory separate check:** The decimal-precision check (rejecting more than 2 decimal places) is a SEPARATE validation step that MUST produce its own distinct error message `"amount must have at most two decimal places."`. This check occurs AFTER confirming the input is a parseable number and BEFORE the range check (value > 0). An input like `"9.999"` is a valid number but MUST be rejected by this step with `ParseError("amount must have at most two decimal places.")` — it MUST NOT be rejected by the numeric-format check. The string `"amount must have at most two decimal places."` is a **Mandatory Message Constant** and MUST be copied verbatim, including the trailing period.
+
 > **Implementation note (ALG-002 and ALG-003):** All amount values must be computed using a representation that avoids floating-point precision errors. Languages that provide a native fixed-precision decimal type in their standard library SHOULD use it. Languages without a native decimal type MUST use an equivalent integer-based representation (e.g., amounts stored as integer cents, where $4.50 = 450 cents). In all cases: the JSON storage format stores amounts as decimal strings with exactly two decimal places (e.g., `"4.50"`, `"10.00"`); the display formatter produces the same two-decimal-place string form; and all intermediate summation must use the chosen fixed-precision representation throughout — never a floating-point intermediate. See `specs/tech-stack.md` for the language-specific implementation choice.
 
 ---
@@ -178,6 +180,27 @@ ParseAmount(rawInput: String) -> Result<FixedDecimal(2), ParseError>
 
 ComputeMonthlySummary(records: List<ExpenseRecord>) -> List<MonthlySummaryRecord>
   ALG-003. Returns a list of MonthlySummaryRecord sorted chronologically ascending.
+  **Mandatory caller:** `SummarizeExpenses` (the Summary Handler's public function) MUST invoke `algorithms.ComputeMonthlySummary` to produce its `[]models.MonthlySummaryRecord` slice. It MUST NOT recompute monthly groupings or totals locally.
 ```
 
 All other helper functions within the algorithms module (e.g., internal string-to-number conversion, month-label mapping) MUST be private (unexported/module-internal). Do not add a public month-to-name or format-amount helper function to the algorithms module's public API.
+
+**Mandatory exhaustive whitelist — algorithms package exports:** The `algorithms` package MUST export EXACTLY AND ONLY these three identifiers: `GenerateNextID`, `ParseAmount`, `ComputeMonthlySummary`. This list is exhaustive. Every other identifier in the algorithms package — without exception and regardless of name — MUST begin with a lowercase letter. There is no exemption for any identifier whose name is not on this list. Adding any exported symbol beyond these three (regardless of its name) is a spec violation.
+
+In particular, currency-conversion helpers such as `CentsToDisplayString`, `DecimalStringToCents`, `CentsToString`, `StringToCents`, `CentsToDecimalString`, `FormatCents`, `ParseCents`, `AmountToString`, `StringToAmount`, and any other helper function MUST be unexported (e.g., `centsToString`, `stringToCents`). The prohibition list above is illustrative, not exhaustive — the whitelist of three names is the authoritative rule.
+
+**Mandatory — exhaustive list of permitted private (unexported) functions in the `algorithms` package:**
+The algorithms package MUST contain AT MOST ONE private (unexported) function beyond the three exported ones: a month-number-to-label mapping helper (e.g., `monthLabel(m int) string` or equivalent) used by `ComputeMonthlySummary`. No other private function is permitted.
+
+Specifically:
+- `ParseAmount` MUST be implemented as a single function body using Go standard library functions directly — `strings.TrimSpace`, `strings.Contains`, `strings.Index`, `strconv.ParseFloat` or `strconv.ParseInt`, `strings.Split`. It MUST NOT delegate to private numeric-parsing helpers. The following private function names — and all functional equivalents — are explicitly prohibited: `isDigits`, `parseDigits`, `parseInt4`, `parseInt2`, `extractYearMonth`, `parseYear`, `parseMonth`, `parseTwoDigits`, and any other private function that parses or validates numeric character sequences.
+- `GenerateNextID` MUST be implemented as a single function body. No private helper is permitted for this function.
+- `ComputeMonthlySummary` MAY delegate to a single private month-label helper (e.g., `monthLabel(m int) string`). This is the only permitted private function in the package.
+
+The total function count of the algorithms package MUST be 3 (exported) + at most 1 (private) = at most 4 functions.
+
+---
+
+## Argument Parser LOC Constraint
+
+**Mandatory — minimal private surface for argument parsers:** The argument parser for each command (add, list, remove, summary, help, unknown) MUST NOT define more than two unexported helper functions per command. All argument validation logic (missing args, type errors, out-of-range values) MUST be handled inline within the command's parse function or within a single shared `parseArgs` helper — it MUST NOT be spread across multiple private utility functions. The total lines of code for the argument parsing layer (all command parsers combined, in all files) MUST NOT exceed 120 lines.

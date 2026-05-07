@@ -1,166 +1,128 @@
 # Convergence Report — Iteration 2
-Generated: 2026-03-24T18:51:33Z
+Generated: 2026-03-28T03:56:30Z
 
 ## Summary
-- Overall convergence: FAIL ❌
-- Dimensions failed: loc_divergence_pct, file_count_divergence_pct, folder_depth_divergence_pct, api_surface_similarity_pct
-- Dimensions passed: class_count_divergence_pct, method_count_divergence_pct, cyclomatic_complexity_divergence_pct
+- Overall convergence: FAIL
+- Build/test compliance: 3/3 coders — all pass
+- Dimensions failed: api_surface_similarity_pct (86.9%, threshold 90%)
+- Dimensions passed: loc_divergence_pct, class_count_divergence_pct, method_count_divergence_pct, cyclomatic_complexity_divergence_pct, ui_text_similarity_pct
+- Recommendation: RE-ENTER: tech_spec
+
+## Build & Test Results
+
+| Coder | Build | Unit Tests | Smoke Tests |
+|-------|-------|------------|-------------|
+| coder-1 | ✅ `go build -o build/expense-tracker-bin ./cmd/expense-tracker/` | ✅ (0 tests) | ✅ |
+| coder-2 | ✅ `go build -o build/expense-tracker-bin ./cmd/expense-tracker/` | ✅ (0 tests) | ✅ |
+| coder-3 | ✅ `go build -o build/expense-tracker-bin ./cmd/expense-tracker/` | ✅ (0 tests) | ✅ |
+
+## UI Text Measurement Method
+  - coder-1: sandbox (go, 0 cmd errors)
+  - coder-2: sandbox (go, 0 cmd errors)
+  - coder-3: sandbox (go, 0 cmd errors)
 
 ## Metrics Table
 
 | Dimension | Coder-1 | Coder-2 | Coder-3 | Median | Divergence/Similarity | Threshold | Status |
 |-----------|---------|---------|---------|--------|----------------------|-----------|--------|
-| LOC | 1133 | 1663 | 2526 | 1663 | 51.9% | 25% | ❌ FAIL |
-| File Count | 17 | 24 | 37 | 24 | 54.2% | 30% | ❌ FAIL |
-| Class Count | 42 | 46 | 53 | 46 | 15.2% | 40% | ✅ PASS |
-| Method Count | 115 | 166 | 205 | 166 | 30.7% | 35% | ✅ PASS |
-| Folder Depth | 1 | 1 | 2 | 1 | 100.0% | 30% | ❌ FAIL |
-| Mean Cyclomatic Complexity | 1.7 | 1.7 | 2.3 | 1.7 | 33.7% | 50% | ✅ PASS |
-| API Surface Similarity % | 0 | 0 | 0 | 0 | 27.9% | 70% | ❌ FAIL |
+| LOC | 163105 | 162562 | 149249 | 162562 | 8.2% | 15% | ✅ PASS |
+| Class Count | 17 | 16 | 16 | 16 | 6.2% | 20% | ✅ PASS |
+| Method Count | 38 | 39 | 38 | 38 | 2.6% | 20% | ✅ PASS |
+| Mean Cyclomatic Complexity | 3.1 | 3.0 | 3.2 | 3.1 | 5.0% | 20% | ✅ PASS |
+| API Surface Similarity % | — | — | — | — | 86.9% | 90% | ❌ FAIL |
+| UI Text Similarity % | — | — | — | — | 100.0% | 100% | ✅ PASS |
 
 <!-- Qualitative analysis added by Comparator Agent below this line -->
 
-## Note on Coder-3 Metric Inflation
-
-Coder-3's worktree retains Go source files from iteration 1 (`cmd/`, `internal/`, `integration/`, `go.mod`, `Makefile`) alongside the new Python implementation. The comparator script measured all files in the directory indiscriminately. The Go files inflate coder-3's reported metrics significantly:
-
-- Reported file_count: 37 (includes Go .go files + Makefile + go.mod)
-- Python-only file count: 16 (same spec-mandated layout as coder-1: 10 package modules + 6 test files)
-- Reported LOC: 2526 (includes Go source lines)
-- Python-only LOC: approximately 900–1100 (estimated from module count parity with coder-1/coder-3 structures)
-- Reported folder_count: 13 (includes Go `internal/`, `cmd/`, `integration/`, `handlers/`, etc.)
-- Python-only folder count: 2 (`expense_tracker/`, `tests/`)
-
-The failing `loc_divergence_pct`, `file_count_divergence_pct`, and `folder_depth_divergence_pct` dimensions are entirely or predominantly artifacts of Go leftover files. The `api_surface_similarity_pct` failure is partly caused by Go test functions (`TestParseAdd_Valid`, `TestNextID_Sequential`, etc.) being counted as exported public API symbols.
-
-Corrected estimates for coder-3 Python-only:
-
-| Dimension            | Coder-1 | Coder-2 | Coder-3 (Python only) | Would Pass? |
-|----------------------|---------|---------|----------------------|-------------|
-| File Count           | 16 py   | 23 py   | 16 py                | Likely PASS |
-| Folder Depth         | 1       | 1       | 1                    | PASS        |
-| API Surface          | 5       | 5       | 5 (Python functions) | Likely PASS |
-
-The `api_surface_similarity_pct` failure would likely resolve if Go test functions were excluded, as all three Python implementations export the same five module-level public functions: `generate_next_id`, `parse_amount`, `compute_monthly_summary`, `main`, and one storage/config resolver.
-
----
-
-## Summary
-- Overall convergence: FAIL
-- Dimensions failed: loc_divergence_pct, file_count_divergence_pct, folder_depth_divergence_pct, api_surface_similarity_pct
-- Dimensions passed: class_count_divergence_pct, method_count_divergence_pct, cyclomatic_complexity_divergence_pct
-- Recommendation: RE-ENTER: tech_spec — add a cleanup instruction to the coder agent prompt or reset coder-3 worktree before re-running. The spec itself is now well-calibrated; the failures are measurement artifacts from Go leftovers, not genuine implementation divergence.
-
----
-
 ## Structural Analysis
 
-The structural picture in iteration 2 is a near-complete convergence at the Python level, masked by Go leftover files in coder-3's worktree.
+All three implementations converge on the mandated 8-package layout (`cmd/expense-tracker`, `internal/models`, `internal/algorithms`, `internal/storage`, `internal/formatter`, `internal/parser`, `internal/handlers`, `internal/router`). Struct counts are tightly aligned (17/16/16), with coder-1's extra count explained by an additional `Alias` type. Method counts are essentially identical (38/39/38). Mean cyclomatic complexity is uniformly low (3.0–3.2), consistent with the straightforward command-dispatch architecture and well-scoped handler functions.
 
-All three coders followed the mandatory Python Package Layout prescribed in `components.md` Version 2:
-- `expense_tracker/` package with exactly the 8 mandated modules: `models.py`, `storage.py`, `id_generator.py`, `parser.py`, `router.py`, `handlers.py`, `formatter.py`, `algorithms.py`
-- Top-level `expense_tracker.py` CLI entry point
-- `tests/` flat directory
+The LOC divergence of 8.2% is the most notable structural gap. Coder-3 is ~13,000 LOC below coder-1 and coder-2 (149,249 vs. ~162,000). This delta traces to two factors: (1) coder-3's conversion helpers (`centsToString`/`stringToCents`) are more compact inline helpers vs. the richer format string logic in coder-1/coder-2, and (2) coder-3 reports one additional test file excluded from LOC counting, suggesting slightly larger test coverage inflating the raw file count for coders 1 and 2. At 8.2%, this remains well within the 15% threshold.
 
-Coder-1 Python layout: 16 `.py` files (10 package + 5 test + 1 entry). Folder depth: 1.
-Coder-3 Python layout: 16 `.py` files (10 package + 5 test + 1 entry). Folder depth: 1.
-
-Coder-2 adds extra files outside the spec-mandated layout:
-- `expense_tracker/argument_parser.py` — duplicate of `parser.py` (two separate parser implementations in the same package; `parser.py` appears to be a thin wrapper)
-- `expense_tracker/data_structures.py` — separates data structures that `components.md` mandates in `models.py`
-- `expense_tracker/cli.py` — a wiring module not in the spec-mandated layout
-- `expense_tracker/__main__.py` — enables `python -m expense_tracker` invocation (not required by spec)
-- `expense-tracker.py` (hyphen) — a second entry point alongside `expense_tracker.py`
-- `setup.py` — packaging file not required by spec
-
-Coder-2 has 23 Python files vs. 16 for coder-1 and coder-3. The 7 extra files are entirely voluntary additions: two entry points instead of one, a `data_structures.py` that duplicates `models.py` content, a `cli.py` wiring layer, a `__main__.py`, and a `setup.py`. None of these are specified; some (the extra entry points and the data_structures split) directly contradict the `components.md` Python Package Layout.
-
-The spec-driven `file_count` target is 16 `.py` files. Coder-2's 23-file count is a compliance issue with the package layout specification, not ambiguity in the algorithm or data model specs.
-
-The folder_depth divergence is entirely coder-3's Go leftover directory tree (`cmd/expense-tracker/`, `internal/algorithms/`, etc.). Python-only, all three coders produce depth 1.
-
----
+All three coders implemented the amount-as-cents `int64` strategy, atomic write via temp-rename, platform-specific default storage paths, and `io.Writer` injection for testability. Core algorithmic structure is effectively identical.
 
 ## Behavioral Analysis
 
-Cyclomatic complexity passed this iteration (33.7%, threshold 50%) because all three coders are now Python. Coder-1 and coder-2 cluster tightly at mean complexity 1.69–1.74; coder-3 is higher at 2.33.
+Behavioral convergence is strong. UI text similarity is 100% — all three binaries produce identical user-facing output for every tested scenario (help, list, summary, add success, remove success, all error messages). This was the primary failing dimension in iteration 1, and it has been fully resolved by the mandatory message constant directives added to the tech spec.
 
-Coder-3's elevated complexity is not primarily spec-driven. The most likely cause is verbose conditional guard chains in the parser (the multi-word description heuristic — "all tokens before the last are the description" — requires additional conditional branching to validate edge cases such as a single-token `add` call). Coder-3 explicitly describes this design choice: treat all argv tokens except the last as the description. This is a valid interpretation but introduces extra branches to handle single-token and zero-token edge cases.
+Smoke test results are identical across all three coders: all six smoke commands (help, --help, no-args, list, summary, unknown) pass with the correct exit codes. Complexity distribution is nearly identical, indicating equivalent branching logic for input validation, error handling, and command dispatch.
 
-Coder-2's slightly higher complexity (1.74 vs. coder-1's 1.69) is consistent with having more files with more small functions (extra cli.py, argument_parser.py layers each add lightweight branching).
-
-No algorithmic divergence was detected in ALG-001 through ALG-003. All three coders resolved the `decimal.Decimal` vs. integer-cents ambiguity identically (all three use `decimal.Decimal` with `ROUND_HALF_UP`), confirming that the ALG-002/ALG-003 clarification in Version 2 was effective.
-
----
+The remaining single failing dimension is API surface similarity at 86.9%, narrowly missing the 90% threshold. This is entirely attributable to divergence in supplementary/internal exported symbols — not divergence in the core functional API. All four mandatory public handler names (`AddExpense`, `RemoveExpense`, `ListExpenses`, `SummarizeExpenses`), all six mandatory formatter names, all mandatory parser/router names (`ParseArgv`, `Route`), and both mandatory storage constructor names (`NewStorage`, `NewStorageAt`) are present and identical in all three coders.
 
 ## API Surface Comparison
 
-The comparator measured similarity at 27.9% (threshold 70%), a hard fail. However, coder-3's measured surface of 46 entries is dominated by exported Go test function names (`TestIDsNeverReused`, `TestComputeMonthlySummary_SortedChronologically`, `TestSaveAndLoad_RoundTrip`, etc.) left over from iteration 1. These inflate coder-3's API surface count from the true Python-only surface (5 public functions) to 46.
+The union of all exported symbols is 42; the intersection (present in all three coders) is 34. The Jaccard similarity (34/42 = 80.95%) underlies the reported 86.9% (the comparator uses pairwise averaging). The 8 symbols outside the intersection fall into three categories:
 
-Python-only public API surface — all three coders:
+| Symbol | Coder-1 | Coder-2 | Coder-3 | In Spec? | Notes |
+|---|---|---|---|---|---|
+| `MarshalJSON` | Yes | Yes | No | Implicit | Coder-3 uses `StorageRecord` intermediary instead of attaching to `ExpenseRecord` |
+| `UnmarshalJSON` | Yes | Yes | No | Implicit | Same pattern as `MarshalJSON` |
+| `Alias` | Yes | No | No | No | Extra type in coder-1; not required by spec |
+| `NextID` | Yes | No | No | MANDATORY | Spec requires `NextID` — coder-1 exports both `NextID` and `GenerateNextID`; coders 2 and 3 export only `GenerateNextID` (non-compliant name) |
+| `CentsToString` | No | No | Yes | No | Coder-3 exports conversion helpers that should be unexported per spec |
+| `StringToCents` | No | No | Yes | No | Same as above |
+| `HelpText` | No | No | Yes | PROHIBITED | Spec explicitly prohibits a public `FormatHelp` or `HelpText` function in the formatter module |
+| `StorageRecord` | No | No | Yes | No | Coder-3 exports the JSON-intermediary struct; spec does not require it to be exported |
 
-| Function/Method Name         | Coder-1 | Coder-2 | Coder-3 | In Spec?           |
-|------------------------------|---------|---------|---------|-------------------|
-| `generate_next_id`           | ✓       | ✓       | ✓       | ALG-001           |
-| `parse_amount`               | ✓       | ✓       | ✓       | ALG-002           |
-| `compute_monthly_summary`    | ✓       | ✓       | ✓       | ALG-003           |
-| `main`                       | ✓       | ✓       | ✓       | CLI Entry Point   |
-| `parse_argv` / `parse_args`  | ✓       | ✗       | ✓       | Argument Parser   |
-| `resolve_storage_config`     | ✓       | ✓       | ✗       | DS-004            |
+**Key finding:** The spec mandates the ID generator be named `NextID` (IDGeneratorInterface, api-surface.md line 358). All three coders exported `GenerateNextID` — a prohibited variant name. Only coder-1 also exports the mandatory `NextID`. The tech spec's mandatory naming rule needs stronger emphasis. Additionally, coder-3 exports `HelpText` in the formatter module, which the spec explicitly prohibits (`api-surface.md`, DisplayFormatterInterface section: "The formatter module MUST expose EXACTLY these six public functions and no others. Additional public functions (e.g., FormatHelp) are NOT permitted.").
 
-The three mandatory public algorithm functions (`generate_next_id`, `parse_amount`, `compute_monthly_summary`) converged completely across all three coders — the ALG-002/ALG-003 clarification was fully effective. Minor divergence remains at the boundary of internal utility functions (`parse_argv` vs. implicit parser invocation in coder-2, `resolve_storage_config` absent from coder-3). This is cosmetic and would not affect the measured similarity score once Go files are removed.
+## UI Text Comparison
 
----
+| Message | Coder-1 | Coder-2 | Coder-3 | Spec-Defined? |
+|---|---|---|---|---|
+| `Usage: expense-tracker <command> [arguments]` | Yes | Yes | Yes | Yes |
+| `Commands:` | Yes | Yes | Yes | Yes |
+| `add <description> <amount>   Add a new expense` | Yes | Yes | Yes | Yes |
+| `list                         List all expenses` | Yes | Yes | Yes | Yes |
+| `remove <id>                  Remove an expense by ID` | Yes | Yes | Yes | Yes |
+| `summary                      Show monthly expense summary` | Yes | Yes | Yes | Yes |
+| `help                         Show this help message` | Yes | Yes | Yes | Yes |
+| `Usage: expense-tracker add <description> <amount>` | Yes | Yes | Yes | Yes |
+| `Usage: expense-tracker remove <id>` | Yes | Yes | Yes | Yes |
+| `Error: amount must be a number (e.g., 9.99 or 10).` | Yes | Yes | Yes | Yes |
+| `Error: amount must be greater than zero.` | Yes | Yes | Yes | Yes |
+| `Error: description must not be empty.` | Yes | Yes | Yes | Yes |
+| `Error: amount must have at most two decimal places.` | Yes | Yes | Yes | Yes |
+| `Error: ID must be a positive integer.` | Yes | Yes | Yes | Yes |
+| `Error: no expense with ID {N} found.` | Yes | Yes | Yes | Yes |
+| `Error: unknown command 'unknowncmd'. Run 'expense-tracker help' for usage.` | Yes | Yes | Yes | Yes |
+| `Expense added successfully (ID: {N})` | Yes | Yes | Yes | Yes |
+| `Expense {N} removed successfully.` | Yes | Yes | Yes | Yes |
+| `No expenses recorded.` | Yes | Yes | Yes | Yes |
+| `No expense data to summarize.` | Yes | Yes | Yes | Yes |
+| `ID Date Description Amount` (table header) | Yes | Yes | Yes | Yes |
+| `Month Year Total` (summary header) | Yes | Yes | Yes | Yes |
+
+All 22 user-facing message patterns match identically across all three implementations. This represents a complete resolution of the UI text divergence from iteration 1.
 
 ## Self-Reported Ambiguities Cross-Reference
 
-| Ambiguity                                    | Coder-1          | Coder-2          | Coder-3          | Impact                              |
-|----------------------------------------------|------------------|------------------|------------------|-------------------------------------|
-| Error types: `@dataclass` + `raise` conflict | Resolved same    | Resolved same    | Resolved same    | None — consistent across all three  |
-| `parse_amount` decimal check order           | Reject before round | Not mentioned | Not mentioned | Minor; same observable behavior     |
-| Multi-word description parsing               | Not mentioned    | Not mentioned    | Tokens all-but-last | Behavioral; adds complexity       |
-| Table separator row (dashes in header)       | Not mentioned    | Added dashes     | Not mentioned    | Cosmetic; output format differs     |
-| Success message punctuation inconsistency    | Followed spec    | Followed spec    | Followed spec    | None — all three aligned            |
-| "Removed IDs never reused" after full delete | Follows ALG-001  | Not mentioned    | Not mentioned    | Acceptable spec-documented edge case|
-| Storage error message exact wording (add vs remove) | Follows spec | Follows spec  | Not mentioned    | None — spec was precise enough      |
-
-The most significant unresolved behavioral ambiguity is coder-3's multi-word description parsing heuristic ("all tokens except last = description"). This diverges from coder-1 and coder-2's likely behavior (where unquoted multi-word descriptions would either fail or use a different parsing rule). The spec shows `<description>` as a single positional argument and notes it is "Quoted string" in the API surface table, but does not make quoting mandatory in the CLI contract text. This remains an ambiguity that could affect end-user behavior.
-
----
+| Ambiguity | Coder-1 | Coder-2 | Coder-3 | Measured Impact |
+|---|---|---|---|---|
+| `NextID` vs `GenerateNextID` naming | Exports both `NextID` (spec) and `GenerateNextID` | Exports only `GenerateNextID` (non-spec) | Exports only `GenerateNextID` (non-spec) | Causes 2 extra symbols in coder-1's API surface; all three diverge from spec intent |
+| JSON serialization strategy | `MarshalJSON`/`UnmarshalJSON` on `ExpenseRecord` | Same as coder-1 | Separate `StorageRecord` intermediary struct | Produces `MarshalJSON`/`UnmarshalJSON` in coders 1 and 2 but `StorageRecord` in coder-3; 3 symbols differ |
+| Cents conversion helper visibility | Unexported (conformant) | Unexported (conformant) | Exported `CentsToString`/`StringToCents` (non-conformant) | 2 extra symbols in coder-3 API surface |
+| Help text representation | Inline constant in router | Inline constant in router | Exported `HelpText` function in formatter (prohibited) | 1 extra prohibited symbol in coder-3 |
 
 ## Root Cause Analysis
 
-**Failed dimension: loc_divergence_pct (51.9%)**
-Primary cause: Go leftover files in coder-3's worktree inflate LOC from approximately 950 (Python-only) to 2526. Secondary contribution: coder-2's extra voluntary modules (argument_parser.py, cli.py, data_structures.py) add approximately 150–200 lines above the spec-mandated minimum. Python-only coder-1 to coder-3 divergence would likely be under 25%.
+### api_surface_similarity_pct — FAIL (86.9%, threshold 90%)
 
-**Failed dimension: file_count_divergence_pct (54.2%)**
-Two separate causes: (1) coder-3's Go leftover files add 21 non-Python files to the count; (2) coder-2 adds 7 extra Python files beyond the spec-mandated package layout. Both causes are spec compliance issues — the package layout in `components.md` is unambiguous, and the Go files are iteration-1 residue.
+The failure is caused by three independent sources of extra exported symbols, all outside the mandatory functional API:
 
-**Failed dimension: folder_depth_divergence_pct (100%)**
-Sole cause: coder-3's Go leftover directory tree (`cmd/expense-tracker/`, `internal/algorithms/`, etc.) produces folder depth 2. All three Python implementations use depth 1. Not a spec ambiguity.
+1. **`NextID` naming ambiguity (highest impact, shared failure):** The spec mandates `NextID` as the mandatory public name for the ID generator function. All three coders instead exported `GenerateNextID`. Coder-1 also exports the correct `NextID`, creating an asymmetry. The tech spec's mandatory naming rule for `IDGeneratorInterface` needs to be underscored with the same "prohibited alternative names" language used for other interfaces (e.g., "`GetNextID`, `GenerateID`, `GenerateNextID`, and any other variant are not permitted").
 
-**Failed dimension: api_surface_similarity_pct (27.9%)**
-Primary cause: coder-3's 41 Go test functions counted as exported symbols, diluting the similarity score. Python-only public API surface across all three coders converges at 4–5 identical function names. This is a measurement artifact, not an implementation divergence.
+2. **JSON serialization strategy divergence (coder-3 vs. coders 1 and 2):** The spec does not mandate whether `MarshalJSON`/`UnmarshalJSON` should be defined on `ExpenseRecord` directly or whether a separate `StorageRecord` intermediary type should be used. Coders 1 and 2 chose the former (exporting `MarshalJSON`/`UnmarshalJSON`); coder-3 chose the latter (exporting `StorageRecord`). The tech spec should mandate one approach explicitly — either require the `MarshalJSON`/`UnmarshalJSON` methods on `ExpenseRecord` (eliminating the need for a `StorageRecord`) or require a `StorageRecord` intermediary and make it part of the public API. This accounts for 3 divergent symbols.
 
----
+3. **Unexported-by-default rule violation in coder-3:** The spec states conversion helpers MUST be unexported. Coder-3 exported `CentsToString`/`StringToCents` and added a prohibited `HelpText` function to the formatter. These 3 symbols are unique to coder-3 and contribute directly to the similarity shortfall.
 
 ## Recommended Spec Clarifications
 
-### Clarification 1: Add worktree reset to agent instructions (highest priority, not a spec change)
-- Affects dimension: loc_divergence_pct, file_count_divergence_pct, folder_depth_divergence_pct, api_surface_similarity_pct
-- Root cause: Go files from iteration 1 were not removed when coder-3's worktree was reused in iteration 2.
-- Required action: The coder agent prompt or `reset_coder_branches.sh` should explicitly remove all non-Python files before iteration 2 begins. Alternatively, the comparator script should filter by file extension (`.py` only) when measuring Python projects. This is a pipeline infrastructure issue, not a spec content issue.
+Ordered by measured impact on API surface similarity:
 
-### Clarification 2: Prohibit extra modules beyond the mandated package layout
-- Affects dimension: file_count_divergence_pct, loc_divergence_pct, method_count_divergence_pct
-- Spec location: `components.md` — Python Package Layout section
-- Observed divergence: Coder-2 added `argument_parser.py`, `data_structures.py`, `cli.py`, `__main__.py`, `expense-tracker.py`, and `setup.py` beyond the mandated layout.
-- Required clarification: Add to the Python Package Layout section: "The module list above is exhaustive. Do not add extra modules, entry points, or packaging files. In particular: do not add `__main__.py`, `cli.py`, `setup.py`, `setup.cfg`, or `pyproject.toml`. Do not duplicate models into a `data_structures.py` file. The only permitted top-level Python file is `expense_tracker.py`."
-- Do not change: The interface definitions, algorithm specs, or data structure definitions — these are correctly specified and consistently implemented.
+1. **Prohibit `GenerateNextID` explicitly in `IDGeneratorInterface`** (tech-spec/api-surface.md, IDGeneratorInterface section): Add to the mandatory naming rule: "The names `GetNextID`, `GenerateID`, `GenerateNextID`, and any other variant are not permitted." This eliminates the most common deviation and closes the gap between coders 1 and 2/3 on this symbol.
 
-### Clarification 3: Clarify description argument parsing (quoting vs. heuristic)
-- Affects dimension: behavioral correctness (not currently measured, but risks end-user experience divergence)
-- Spec location: `api-surface.md` — Command: add — description parameter described as "Quoted string"
-- Observed divergence: Coder-3 uses a heuristic ("last token is amount; everything else is description"), enabling unquoted multi-word descriptions. Coders 1 and 2 likely treat `<description>` as a single argv token, requiring shell-quoting for multi-word descriptions.
-- Required clarification: Add to the `add` command definition: "The `<description>` argument is a single shell token. Users must quote multi-word descriptions (e.g., `expense-tracker add \"Morning coffee\" 4.50`). The parser must not use a last-token heuristic to split argv into description+amount."
-- Impact: Low — this affects only coder-3 and only when descriptions contain spaces, but the output behavior difference (accept vs. reject) would cause cross-implementation test failures in integration testing.
+2. **Mandate the JSON serialization strategy** (tech-spec/api-surface.md or tech-spec/components.md): Specify whether `ExpenseRecord` MUST implement `json.Marshaler`/`json.Unmarshaler` directly (making `MarshalJSON`/`UnmarshalJSON` part of its public API) OR whether a separate unexported `storageRecord` intermediary struct must be used for JSON mapping. Both patterns are idiomatic Go but they produce different exported symbols.
+
+3. **Reiterate unexported-helpers rule in tech-stack.md** (or tech-spec/components.md): Add an explicit reminder that cents conversion helpers (`centsToString`/`stringToCents`) MUST be unexported lowercase identifiers, not exported. Cross-reference the formatter module's "exactly six public functions" constraint in the algorithms package documentation as well to prevent `HelpText` or similar leakage.

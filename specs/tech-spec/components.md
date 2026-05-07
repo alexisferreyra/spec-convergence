@@ -49,6 +49,7 @@
   - The generated ID is unique across the entire existing expense list.
   - Persistence occurs before the success message is displayed.
   - I/O prohibition: This handler MUST NOT call print() or write to stdout or stderr directly. It returns its result to the CLI Entry Point. The CLI Entry Point receives the result, passes it to the appropriate formatter method, and writes the returned string to stdout (or stderr for errors).
+  - io.Writer injection: This handler MUST accept an `io.Writer` as its first parameter and write all user-visible output to that writer. It MUST NOT use exported package-level variables to communicate results to the router.
 - Error conditions:
   - Amount is zero or negative: display "Error: amount must be greater than zero." Do not persist.
   - Description is empty after trimming: display "Error: description must not be empty." Do not persist.
@@ -67,6 +68,7 @@
   - Removed IDs are never reused (the ID Generator ensures monotonic increment; removed IDs are skipped).
   - Persistence occurs before the success message is displayed.
   - I/O prohibition: This handler MUST NOT call print() or write to stdout or stderr directly. It returns its result to the CLI Entry Point. The CLI Entry Point receives the result, passes it to the appropriate formatter method, and writes the returned string to stdout (or stderr for errors).
+  - io.Writer injection: This handler MUST accept an `io.Writer` as its first parameter and write all user-visible output to that writer. It MUST NOT use exported package-level variables to communicate results to the router.
 - Error conditions:
   - ID not found in the current expense list: display "Error: no expense with ID {id} found." Do not persist.
   - Storage write fails: display "Error: failed to save expense list." Do not report success.
@@ -83,6 +85,7 @@
   - Display order is stable: records are sorted by ID ascending (which corresponds to insertion order, since IDs are monotonically increasing integers).
   - Does not modify any stored data.
   - I/O prohibition: This handler MUST NOT call print() or write to stdout or stderr directly. It returns its result to the CLI Entry Point. The CLI Entry Point receives the result, passes it to the appropriate formatter method, and writes the returned string to stdout (or stderr for errors).
+  - io.Writer injection: This handler MUST accept an `io.Writer` as its first parameter and write all user-visible output to that writer. It MUST NOT use exported package-level variables to communicate results to the router.
 - Error conditions:
   - Storage read fails: display "Error: could not read expense data." Exit non-zero.
   - No expenses recorded: display "No expenses recorded." (not an error — exit zero).
@@ -100,14 +103,18 @@
   - Months are sorted chronologically ascending.
   - Does not modify any stored data.
   - I/O prohibition: This handler MUST NOT call print() or write to stdout or stderr directly. It returns its result to the CLI Entry Point. The CLI Entry Point receives the result, passes it to the appropriate formatter method, and writes the returned string to stdout (or stderr for errors).
+  - io.Writer injection: This handler MUST accept an `io.Writer` as its first parameter and write all user-visible output to that writer. It MUST NOT use exported package-level variables to communicate results to the router.
 - Error conditions:
   - Storage read fails: display "Error: could not read expense data." Exit non-zero.
   - No expenses recorded: display "No expense data to summarize." (not an error — exit zero).
-- Depends on: Storage Layer, Display Formatter.
+- Depends on: Storage Layer, Display Formatter, Algorithms Module.
+
+**Mandatory delegation rule:** The Summary Handler MUST call `algorithms.ComputeMonthlySummary` directly to compute monthly totals. It MUST NOT define its own monthly-grouping function, month-extraction helper (e.g., `parseYearMonth`), or any private function that duplicates logic already defined in ALG-003. The `handlers` package is explicitly permitted and required to import the `algorithms` package for this purpose. Any private function in the `handlers` package that replicates ALG-003 logic (grouping by year/month, summing totals, building `MonthlySummaryRecord` values) is a spec violation.
 
 ---
 
 ### Component: ID Generator
+- **Mandatory package naming rule:** The ID generation component MUST be implemented in a package named `idgenerator` (no underscore, no hyphen). Go package names are lowercase single words with no separators. Apply the same single-word, no-separator rule to all other internal packages: `filestore` (not `file_store` or `fileStore`), and any other multi-concept package name MUST be written as a single concatenated lowercase word with no separators.
 - Responsibility: Compute the next unique integer ID for a new expense record, guaranteeing no reuse even across sessions where all expenses were deleted.
 - Inputs: The current list of all expense records (DS-001 list) AND the `last_id` value loaded from the storage file (DS-005); `last_id` is 0 before any expense has ever been assigned.
 - Outputs: A positive integer ID not present in any existing record and strictly greater than any previously assigned ID.
@@ -159,6 +166,7 @@
 The following abstract layout MUST be respected. Language-specific file names and directory structure are defined in `specs/tech-stack.md`; this section defines the required component-to-module mapping.
 
 - **One module per component.** Each component listed above maps to exactly one source file or package. No component may be split across multiple files; no file may contain more than one component's logic.
+- **Mandatory rule — no unspecified exported interface types or constructors:** Implementations MUST NOT export interface types that are not explicitly named in `api-surface.md`. The internal interface definitions in `api-surface.md` describe component contracts for documentation purposes only; they do NOT prescribe that interface type declarations must be exported from their packages. Concrete struct types are the required implementation choice for all components. Any constructor function not listed in the mandatory naming rules of `api-surface.md` MUST NOT be exported.
 - **Models/data structures module.** All data structure definitions (DS-001 through DS-005) and error types live in a single dedicated models module. No other module defines these types.
 - **Entry point module.** The CLI Entry Point is a separate, top-level module distinct from all other component modules. It imports and delegates to the Argument Parser, Command Router, and Display Formatter — it contains no business logic.
 - **Algorithms module.** ALG-001, ALG-002, and ALG-003 are implemented in a dedicated algorithms module. They are pure functions with no I/O or state.
