@@ -1,0 +1,96 @@
+// Package handlers implements the business logic for each CLI command.
+package handlers
+
+import (
+	"fmt"
+	"io"
+	"time"
+
+	"expense-tracker/internal/algorithms"
+	"expense-tracker/internal/formatter"
+	"expense-tracker/internal/idgenerator"
+	"expense-tracker/internal/models"
+	"expense-tracker/internal/storage"
+)
+
+// AddExpense adds a new expense record and writes the success message to w.
+func AddExpense(w io.Writer, description string, amount int64, store *storage.Storage) error {
+	records, lastID, err := store.Load()
+	if err != nil {
+		return err
+	}
+
+	newID := idgenerator.NextID(records, lastID)
+	date := time.Now().Format("2006-01-02")
+
+	newRecord := models.ExpenseRecord{
+		ID:          newID,
+		Description: description,
+		Amount:      amount,
+		Date:        date,
+	}
+
+	records = append(records, newRecord)
+
+	if err := store.Save(records, newID); err != nil {
+		return err
+	}
+
+	fmt.Fprintln(w, formatter.FormatAddSuccess(newID))
+	return nil
+}
+
+// RemoveExpense removes an expense by ID and writes the success message to w.
+func RemoveExpense(w io.Writer, id int64, store *storage.Storage) error {
+	records, lastID, err := store.Load()
+	if err != nil {
+		return err
+	}
+
+	idx := -1
+	for i, r := range records {
+		if r.ID == id {
+			idx = i
+			break
+		}
+	}
+
+	if idx < 0 {
+		return &models.AppError{
+			Code:    1,
+			Message: fmt.Sprintf("no expense with ID %d found.", id),
+		}
+	}
+
+	records = append(records[:idx], records[idx+1:]...)
+
+	if err := store.Save(records, lastID); err != nil {
+		return err
+	}
+
+	fmt.Fprintln(w, formatter.FormatRemoveSuccess(id))
+	return nil
+}
+
+// ListExpenses writes all expense records as a formatted table to w.
+func ListExpenses(w io.Writer, store *storage.Storage) error {
+	records, _, err := store.Load()
+	if err != nil {
+		return err
+	}
+
+	fmt.Fprintln(w, formatter.FormatExpenseList(records))
+	return nil
+}
+
+// SummarizeExpenses writes the monthly expense summary to w.
+func SummarizeExpenses(w io.Writer, store *storage.Storage) error {
+	records, _, err := store.Load()
+	if err != nil {
+		return err
+	}
+
+	summaries := algorithms.ComputeMonthlySummary(records)
+	fmt.Fprintln(w, formatter.FormatMonthlySummary(summaries))
+	return nil
+}

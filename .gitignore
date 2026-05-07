@@ -5,8 +5,8 @@ implementations/*/out/
 
 # ── Go ────────────────────────────────────────────────────────────────────────
 # Compiled binaries (no extension on POSIX, .exe on Windows)
-implementations/*/*
-implementations/*/cmd/*/*
+# implementations/*/*
+# implementations/*/cmd/*/*
 # Narrow the above: only match extensionless executables and Go-specific artifacts
 *.exe
 *.dll
